@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // Runs a health check: reads codes, samples live sensors for a window,
 // and condenses everything into a compact summary for the AI (a few
 // hundred tokens, no matter how long the window is).

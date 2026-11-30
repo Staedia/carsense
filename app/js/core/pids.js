@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // OBD-II Mode 01 PID definitions: how to decode the bytes a car sends back,
 // and how to encode a value into bytes (used by the simulator and tests).
 

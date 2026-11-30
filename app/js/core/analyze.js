@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // Sends the scan summary to an LLM and turns its answer into a report.
 // Supports Claude directly, or any OpenAI-compatible endpoint (OpenAI,
 // OpenRouter, Ollama, LM Studio...). Falls back to the offline rules.

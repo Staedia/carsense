@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // Offline "basic check": simple, transparent rules that run with no AI and
 // no internet. Used when no API key is set, or as a fallback if the AI call
 // fails. Produces the same report shape as the AI.

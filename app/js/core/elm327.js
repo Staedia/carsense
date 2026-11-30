@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // Talks the ELM327 command language that nearly every cheap OBD-II dongle
 // (Veepeak, vLinker, OBDLink, clones) speaks. Works over any "transport"
 // that has: send(command, timeoutMs) -> Promise<string>  (text before '>')

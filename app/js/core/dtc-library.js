@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // Offline trouble-code library: titles for ~370 generic (SAE J2012) codes,
 // plus plain-English explanations grouped by fault type ("families").
 // No AI, no internet: every driver gets a useful explanation for free.
