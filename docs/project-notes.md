@@ -2,13 +2,13 @@
 
 A running record of what's been built, why, and what's next. Paste this into a new working session to pick up where we left off.
 
-_Last updated: 25 Nov 2026_
+_Last updated: 30 Nov 2026_
 
 ## The project
 
 - **What:** a car health check that runs on a phone. OBD-II Bluetooth (BLE) dongle → web app (Web Bluetooth) → plain-English report. An AI (Claude or any OpenAI-compatible model) writes the diagnosis when an API key is set; everything else works offline for free.
 - **Pitch:** "Existing OBD apps show the data; this explains it."
-- **Status:** personal portfolio project, not for sale. Priorities: ease of use, accuracy, a good portfolio story.
+- **Status:** public side project / portfolio piece, free and open source (MIT), not for sale. Priorities: ease of use, accuracy, a good portfolio story.
 - **Live site:** https://staedia.github.io/carsense/ (GitHub Pages, deploys from `main`, root folder; root `index.html` forwards to `app/`)
 - **Repo:** https://github.com/Staedia/carsense
 - **Owner's car:** 2019 MG ZS, 1.5 L petrol, CAN bus (the default vehicle in Settings)
@@ -16,9 +16,9 @@ _Last updated: 25 Nov 2026_
 
 ## Hardware
 
-- **Dongle:** Vgate iCar Pro 2S (BLE 5.2, ELM327 v2.3, auto wake/sleep). Ordered; arriving around 29 Nov – 3 Dec 2026.
-- **Not yet tested on a real car.** Everything so far is verified with the built-in simulator and automated tests.
-- **Known risk:** the 2S's Bluetooth service ID isn't published. If it won't connect, read its service/characteristic UUIDs with the nRF Connect app and add them to `KNOWN_SERVICES` in `app/js/core/transport-ble.js`.
+- **Dongle:** Vgate iCar Pro 2S (BLE 5.2, ELM327 v2.3, auto wake/sleep).
+- **First real-car test (30 Nov 2026): it connects and works** on the 2019 MG ZS. No UUID changes were needed.
+- Still to confirm in detail: which sensors the ZS reports, battery test behaviour, misfire counter, self-tests, trip distance vs odometer (see the checklist below).
 - **Phones:** Android uses Chrome. iPhone needs the Bluefy browser (Safari has no Web Bluetooth).
 
 ## How it's built
@@ -93,12 +93,20 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
 
 ## To check on the real car (iCar Pro 2S on the MG ZS)
 
-1. It connects (if not: get UUIDs with nRF Connect).
+1. ~~It connects~~ ✓ (30 Nov 2026)
 2. Live view with "Show all sensors": note what the car doesn't report (oil temp? fuel rate?).
 3. Battery test before the first drive of the day. Does the dongle read voltage fast enough to catch the dip while starting? Does its auto-sleep interfere with the engine-off step?
 4. Health check after a 10-minute drive: do the self-tests and misfire counter sections appear?
 5. A short trip: does the distance roughly match the odometer?
 6. Screenshot anything odd, including the "Data sent to the AI" panel.
+
+### 30 Nov 2026: ready to publish
+- **Security:** Content Security Policy (only the app's own scripts; network only to known AI providers and localhost), no-referrer policy. Verified that requests to unknown hosts are blocked.
+- **Privacy:** "About & privacy" dialog (no server, data stays on device, what goes to the AI, read-only, dongle has no PIN, safety); "Delete all CarSense data on this device" button in Settings; API key guidance (dedicated key, spending limit) with a link to the Anthropic console.
+- **Safety wording:** never use the phone while driving (footer, trip hint, About).
+- **Sharing:** link-preview tags and image (`app/og-image.png`) for LinkedIn/WhatsApp etc.; PNG home-screen icons (180/192/512).
+- **GitHub:** README rewritten as a portfolio page (pitch, screenshots, try-it link, privacy, how it works); fresh screenshots in `docs/`; GitHub Actions workflow running the tests on every push and PR; `SECURITY.md`; `docs/social-preview.png` to upload as the repo's social preview image (Settings → General → Social preview).
+- To add another AI provider, its host must be added to `connect-src` in the CSP in `app/index.html`.
 
 ## Ideas not built yet
 

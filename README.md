@@ -1,128 +1,136 @@
 # CarSense
 
-An AI car health check you run from your phone. Plug a cheap Bluetooth OBD-II dongle into your car, tap **Run health check**, and get a plain-English report: overall status, likely causes ranked by confidence, what to check first, and whether it's safe to drive.
+**Your car's health, in plain English, on your phone.** Plug a cheap Bluetooth OBD-II dongle into your car, open a web page, and get trouble codes explained, live data, a battery test, fuel economy and a trip log. Add an AI key if you'd like a written diagnosis too.
+
+> Existing OBD apps show the data. CarSense explains it.
+
+[![Tests](https://github.com/Staedia/carsense/actions/workflows/test.yml/badge.svg)](https://github.com/Staedia/carsense/actions/workflows/test.yml)
+![No dependencies](https://img.shields.io/badge/dependencies-0-3ecf8e)
+![License: MIT](https://img.shields.io/badge/license-MIT-f5a623)
+
+### ▶ [Try it now](https://staedia.github.io/carsense/): tap **Try demo**, no dongle needed
+
+| Health check report | Live data and trip | Battery test | Code lookup |
+|---|---|---|---|
+| <img src="docs/screenshot-offline-report.png" width="200" alt="Health check report explaining a cylinder 2 misfire, with the trouble code details and freeze frame"> | <img src="docs/screenshot-live-trip.png" width="200" alt="Live gauges with fuel economy and a running trip showing distance, time, fuel and cost"> | <img src="docs/screenshot-battery-test.png" width="200" alt="Battery test result showing resting, cranking and charging voltage"> | <img src="docs/screenshot-code-lookup.png" width="200" alt="Code lookup explaining P0420"> |
+
+## Why
+
+A check-engine light usually means a trip to a garage just to find out what it means. A $20 Bluetooth OBD-II dongle can read the same codes and sensor data, but most apps show raw numbers like `P0171` and `LTFT +12.5%` and leave you to work it out. CarSense turns that into something a non-mechanic can act on: what's wrong, how serious it is, what to check first, and whether it's safe to drive.
+
+It's a web app: no app store, no install, no account. It talks straight to the dongle with **Web Bluetooth**, and there's no server in the middle.
+
+## Features
+
+**Free and offline (no AI, no internet needed)**
+- **Trouble codes explained:** ~370 generic codes in an offline library. Each says what it means, how serious it is (Stop driving / Fix soon / Fix when you can / Minor), common causes, what to check and whether it's safe to drive. There's also a lookup box that works without a dongle.
+- **Freeze frame:** what the car was doing when a code was set, e.g. *"Set at 64 km/h with a warm engine (87°C), 2,210 rpm, 47% load."*
+- **Live data in plain English:** speed, RPM, coolant, battery, fuel economy, fuel tank, engine load, oil temp. A "Show all sensors" switch adds fuel trims, O2 sensors, air flow, catalyst temperature and more, each with a short hint.
+- **Battery test:** resting voltage, the dip while starting and the charging voltage, measured by the dongle itself, with a verdict.
+- **Trip log:** distance, time, idling, fuel used, economy and cost per drive. Saved on your phone and exportable as CSV.
+- **Car's self-tests:** which emissions self-tests have finished. It flags codes that were cleared recently, which is handy when buying a used car.
+- **Misfire counter:** the engine computer's own per-cylinder counts, which can catch a misfire before a code is set.
+- **Offline health check:** a transparent rules engine produces a full report (status, likely causes, checks, safe to drive) from all of the above.
+
+**Optional AI diagnosis (bring your own key)**
+- Claude, or any OpenAI-compatible model (OpenAI, OpenRouter, Groq, or a local model through Ollama).
+- The scan is condensed into a ~300-token summary, so each check costs about a cent. The prompt makes the AI cite the data, never claim certainty and put safety first.
+- If the AI call fails for any reason, you get the offline report instead.
+
+**Demo mode:** nine simulated cars (healthy, out for a drive, running lean, misfire, overheating, charging fault, worn catalyst, weak battery, codes recently cleared), so anyone can try it without hardware.
+
+## Use it in your car
+
+1. **Get a BLE dongle.** It must be Bluetooth Low Energy (BLE), not classic Bluetooth or Wi-Fi. Tested with the **Vgate iCar Pro 2S** on a 2019 MG ZS. Other good picks: Veepeak OBDCheck BLE, vLinker MC+ BLE, OBDLink CX. Avoid no-name "ELM327 v2.1" clones.
+2. **Open the app** at https://staedia.github.io/carsense/:
+   - **Android:** use Chrome. Choose **Add to Home screen** so it opens like an app.
+   - **iPhone:** Safari has no Web Bluetooth, so use the free **Bluefy** browser.
+3. **Plug in the dongle**, turn the ignition on, tap **Connect dongle** and pick it from the list. Don't pair it in your phone's Bluetooth settings first.
+4. For the best health check, drive for about 10 minutes, then park with the engine idling and tap **Run health check**.
+
+**Optional:** for the AI diagnosis, open **Settings** (gear icon) and add an [Anthropic API key](https://console.anthropic.com/settings/keys) or another provider's key. It's best to make a key just for CarSense and set a monthly spending limit.
+
+## Privacy and security
+
+- **No server, no accounts, no tracking.** The app is static files on GitHub Pages.
+- **Your data stays on your phone:** settings, API key and trips are kept in your browser's storage. You can delete them all from Settings.
+- **Without an AI key, nothing leaves your phone.** With one, each health check sends a short summary (readings, codes, make/model, the first 11 characters of the VIN) directly from your phone to the provider you chose. Your location and trips are never sent.
+- **Read-only:** CarSense never clears codes or changes anything in your car.
+- **Locked down:** zero third-party scripts or dependencies, all text escaped before display, and a Content Security Policy that only allows the app's own code and connections to known AI providers.
+- **Your key, your browser:** the key is stored in plain text in your browser, like any bring-your-own-key web app. Use a dedicated key with a spending limit.
+
+See [SECURITY.md](SECURITY.md) to report a problem.
+
+## How it works
 
 ```
-OBD-II port ──► BLE dongle ──Bluetooth──► phone web app ──► LLM (Claude / any OpenAI-compatible) ──► report
+OBD-II port ──► BLE dongle ──Bluetooth──► phone web app ──► report
                                               │
-                                              └── offline rule-based check (no AI / no internet)
+                                              ├── offline rules + code library (always)
+                                              └── LLM (optional: Claude / OpenAI-compatible)
 ```
 
-It's a web app (no app store, no install). It uses **Web Bluetooth** to talk straight to the dongle, so there's no server in the middle.
+- **Protocol:** `elm327.js` speaks the ELM327 command language that almost every cheap dongle uses: setup, protocol detection, response cleaning, and multi-frame (ISO-TP) reassembly. It reads Mode 01 (live data), 02 (freeze frame), 03/07 (codes), 06 (misfire counters) and 09 (VIN), plus the dongle's own voltmeter.
+- **Compact summary:** `scan.js` samples sensors for 10–90 seconds and reduces the readings to statistics (avg/min/max, temperature trends, idle stability, O2 switch counts), which keeps it to a few hundred tokens.
+- **Two report engines, one format:** `rules.js` (offline) and `analyze.js` (AI) produce the same report shape, so the app works with or without a key, and the AI never leaves you with nothing.
+- **Simulator:** `simulator.js` is a fake dongle and car behind the same `send(command)` interface as the Bluetooth link. Demo mode and the tests run the real protocol code end to end.
+- **No build step:** plain JavaScript modules, no framework, no npm dependencies. The core runs in both the browser and Node.
 
-## What it does
+## Develop
 
-- Connects to ELM327-compatible BLE dongles (Veepeak OBDCheck BLE, vLinker, OBDLink CX and most clones)
-- Reads stored and pending trouble codes, plus the check-engine-light state
-- **Offline code library**: plain-English explanations for ~370 generic codes (what it means, how serious, common causes, what to check, safe to drive?), with a lookup box that works without a dongle or internet
-- **Freeze frame**: the snapshot the car saved when a code set (speed, engine temperature, rpm, load), described in plain English
-- **Trip log**: distance, time, idling, fuel used, economy and cost for each drive, saved on the phone and exportable as CSV
-- Shows live gauges in plain English: speed, RPM, coolant, battery, **fuel economy**, fuel tank, engine load and oil temp. A "Show all sensors" switch adds fuel trims, O2 sensors, air flow, catalyst temperature and the rest
-- **Fuel economy** live and as a trip average (L/100 km, mpg UK/US or km/L), from the car's fuel-rate sensor or estimated from air flow
-- **Battery test**: resting voltage, the dip while starting, and the charging voltage, read by the dongle itself, so it works even on cars that don't report battery voltage
-- **Car's self-tests** (readiness monitors): shows which emissions self-tests have finished, and flags codes that were cleared recently (handy when buying a used car)
-- **Misfire counter** per cylinder (Mode 06): catches a misfiring cylinder before the car sets a trouble code
-- Reads the **VIN** and checks the model year against your settings (only the first 11 characters, without the serial number, go to the AI)
-- Samples sensors for 10–90 seconds, then **condenses everything into a ~300-token summary** (avg/min/max, trends, idle stability, O2 switch counts). That keeps each AI check to a fraction of a cent.
-- Sends the summary to an LLM with a diagnostic prompt that ranks causes, cites the data, never claims certainty, and puts safety first
-- Falls back to a transparent **offline rules engine** when there's no API key, no internet, or the AI call fails
-- **Demo mode** with nine simulated cars (healthy, out for a drive, lean, misfire, overheating, charging fault, worn catalyst, weak battery, codes recently cleared) so you can build and show it without the hardware
-
-## Quick start (no dongle needed)
-
-Needs Node.js 18+. There are no dependencies to install.
+Needs Node.js 18+. There's nothing to install.
 
 ```bash
-npm test                                  # 48 tests: protocol parsing, scenarios, AI parsing, Bluetooth framing, features
-node cli/demo.mjs --list                  # list simulated faults
-node cli/demo.mjs --scenario misfire      # full health check in the terminal (offline rules)
-node cli/demo.mjs --scenario lean --json  # also print the exact summary sent to the AI
-node cli/demo.mjs --scenario battery --battery  # run the battery test first
-
-# With Claude:
-ANTHROPIC_API_KEY=sk-ant-... node cli/demo.mjs --scenario lean --note "hesitates when accelerating"
-
-# With a local model via Ollama (runs on your laptop's GPU):
-node cli/demo.mjs --provider openai --base-url http://localhost:11434/v1 --model qwen2.5:7b
+npm test                                         # 48 tests
+npm run serve                                    # app at http://localhost:8080 (Bluetooth works on localhost)
+node cli/demo.mjs --list                         # list simulated cars
+node cli/demo.mjs --scenario misfire             # full health check in the terminal
+node cli/demo.mjs --scenario battery --battery   # with the battery test first
+node cli/demo.mjs --scenario lean --json         # also print the summary sent to the AI
 ```
 
-Windows PowerShell: `$env:ANTHROPIC_API_KEY="sk-ant-..."; node cli/demo.mjs --scenario lean`
+With Claude: `ANTHROPIC_API_KEY=sk-ant-... node cli/demo.mjs --scenario lean` (PowerShell: `$env:ANTHROPIC_API_KEY="sk-ant-..."; node cli/demo.mjs --scenario lean`).
+With a local model: `node cli/demo.mjs --provider openai --base-url http://localhost:11434/v1 --model qwen2.5:7b`.
 
-### Run the app on your laptop
-
-```bash
-npm run serve      # http://localhost:8080
-```
-
-Open it in Chrome or Edge, tap **Try demo**, and pick a scenario. Bluetooth also works on `localhost`, so you can test the real dongle from your laptop too.
-
-## Using it in the car (phone)
-
-Web Bluetooth needs an **https://** page. The easiest free option is GitHub Pages, which also gives you a nice portfolio link.
-
-1. Push this repo to GitHub.
-2. Go to **Settings → Pages**, choose "Deploy from a branch", pick `main`, and set the folder to `/ (root)`. Then open `https://<you>.github.io/<repo>/` (it forwards to the app).
-   (Or use a GitHub Action to publish the `app/` folder only.)
-3. On your phone:
-   - **Android:** open the link in **Chrome**. Use the menu, then **Add to Home screen**, so it opens like an app.
-   - **iPhone:** Safari doesn't support Web Bluetooth. Install the free **Bluefy** browser and open the link there.
-4. Open **Settings** (the gear icon), add your Anthropic API key, and check the car details (2019 MG ZS petrol is the default).
-5. In the car: plug in the dongle, turn the ignition on (engine running is best), tap **Connect dongle**, and pick it from the list.
-6. Drive for about 10 minutes first so the engine is warm, then park, idle, and tap **Run health check**.
-
-**Dongle not in the list?** Tick "List all Bluetooth devices" under the connect button. Don't pair it in your phone's Bluetooth settings first; BLE dongles connect from inside the app.
-
-## Picking a dongle
-
-Get a **BLE (Bluetooth Low Energy)** model. Classic-Bluetooth-only dongles can't be used from a web page, and Wi-Fi ones won't work either. Good picks: **Veepeak OBDCheck BLE / BLE+**, **vLinker iCar2 / MC+ BLE**, **OBDLink CX**. Avoid the no-name blue "ELM327 v2.1" clones; many are flaky.
-
-## Project layout
+To use an AI provider that isn't in the list, add its `https://` host to `connect-src` in the Content Security Policy at the top of `app/index.html`.
 
 ```
 app/
-  index.html, styles.css, manifest.webmanifest, icon.svg
-  js/main.js                 UI wiring
+  index.html, styles.css, manifest.webmanifest, icons
+  js/main.js                 user interface
   js/core/                   all the logic; runs in the browser and in Node
-    transport-ble.js         Web Bluetooth link to the dongle (queued commands, packet reassembly)
-    elm327.js                ELM327 protocol: init, protocol detection, response parsing, multi-frame
-    pids.js                  OBD-II sensor decoding (Mode 01), self-tests, misfire counters (Mode 06), VIN (Mode 09)
-    dtc.js                   trouble-code decoding
-    dtc-library.js           offline code library: titles + plain-English explanations
-    freeze-frame.js          Mode 02 snapshot: which PIDs, plain-English description
+    transport-ble.js         Web Bluetooth link (queued commands, packet reassembly)
+    elm327.js                ELM327 protocol and OBD-II requests
+    pids.js                  sensor decoding, self-tests, Mode 06 records, VIN
+    dtc.js, dtc-library.js   trouble-code decoding and the offline code library
+    freeze-frame.js          Mode 02 snapshot and its description
     scan.js                  health check: codes + live sampling + compact summary
-    analyze.js               LLM prompt, Claude / OpenAI-compatible calls, JSON parsing, fallback
-    rules.js                 offline rule-based diagnosis
-    fuel.js                  fuel economy from fuel rate or air flow, live and trip average
-    battery.js               battery test (resting / cranking / charging) and its assessment
-    trip.js                  trip recorder, totals, cost, CSV export
+    rules.js                 offline rule-based report
+    analyze.js               AI prompt, Claude / OpenAI-compatible calls, fallback
+    fuel.js, battery.js, trip.js   fuel economy, battery test, trip log
     simulator.js             fake dongle + car with fault scenarios
-cli/demo.mjs                 terminal demo
-cli/serve.mjs                tiny static server
+cli/                         terminal demo and local server
 tests/                       node:test suites
+docs/                        screenshots and project notes
 ```
 
-The simulator implements the same `send(command)` interface as the Bluetooth transport. Demo mode therefore runs the real protocol code end to end, and swapping in the dongle changes nothing else.
+## Limits
 
-## Notes and limits
+- **Generic OBD-II only:** engine and emissions data. ABS, airbags and body modules need manufacturer-specific protocols.
+- **Estimates:** fuel economy without a fuel-rate sensor is estimated from air flow (petrol only, about ±10%). Battery readings from a dongle are accurate to about ±0.2 V.
+- **Misfire counters** are only read on CAN cars (2008+ in most markets), and not every car reports them.
+- **Screen must stay on:** phones pause web apps in the background, so trips only log while the app is open. A native app would be needed for background monitoring.
+- **Not a professional diagnosis.** Reports are educational estimates. If in doubt, see a mechanic, and never use your phone while driving.
 
-- **API key safety:** the key stays in your browser's local storage and goes only to the AI provider. That's fine for a personal app. If you ever make it public, add a small backend that holds the key.
-- **What OBD-II can see:** generic engine and emissions data. MG-specific modules (ABS, airbags, body) need manufacturer protocols that generic dongles don't expose.
-- **Ollama from the phone:** an https page can't call `http://` on your laptop (the browser blocks mixed content). Use Ollama from the CLI, or put it behind https (for example, a Cloudflare tunnel).
-- The real Bluetooth path is covered by a test that fakes a dongle with chunked packets. Real dongles vary, so if one misbehaves, the "Data sent to the AI" panel and the browser console show what came back.
-- CarSense gives educational estimates, not a professional diagnosis.
+## Roadmap
 
-- **Fuel economy** without a fuel-rate sensor is an estimate from the air flow sensor (petrol only), usually within 5-10%. Diesels need the car to report fuel rate.
-- **Battery test** readings come from the dongle's voltmeter (about ±0.2 V). Cheap dongles sample slowly, so the true lowest point while cranking can be a little lower than shown.
-- **Misfire counters** (Mode 06) are only read on CAN cars (2008+ in most markets), and not every car reports them.
-- **Trips** are logged only while the app is open on screen; phones pause web apps in the background. The app asks the phone to keep the screen on during a trip.
-
-## Ideas for next steps
-
-- Save each report so you can track the car's health over time
-- Clear codes (Mode 04), with a warning that it resets readiness monitors
-- Drive mode: sample while driving to catch issues under load
-- On-device model as an offline AI option
+- Health history: chart fuel trims, battery and misfires over weeks to catch slow trends
+- One-tap used-car check report
+- Guided tests: thermostat, vacuum leak, O2 sensor response
+- Alerts while driving; dashboard/HUD mode
+- Clear codes (with a clear warning)
+- Native app for background checks
 
 ## License
 
-MIT
+[MIT](LICENSE)

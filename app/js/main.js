@@ -787,6 +787,18 @@ function init() {
     renderTrips();
   });
   $('lookupForm').addEventListener('submit', lookupCode);
+  $('aboutBtn').addEventListener('click', () => $('about').showModal());
+  $('wipeData').addEventListener('click', () => {
+    if (!confirm('Delete your settings, API key and saved trips from this device? This cannot be undone.')) return;
+    try {
+      for (const k of Object.keys(localStorage)) if (k.startsWith('carsense.')) localStorage.removeItem(k);
+    } catch { /* storage blocked */ }
+    settings = structuredClone(defaults);
+    $('settings').close('cancel');
+    renderVehicle();
+    renderTrips();
+    alert('All CarSense data on this device has been deleted.');
+  });
   document.addEventListener('visibilitychange', () => { if (trip && document.visibilityState === 'visible') keepAwake(true); });
   $('battCancel').addEventListener('click', () => batteryAbort?.abort());
   $('checkBtn').addEventListener('click', runCheck);
