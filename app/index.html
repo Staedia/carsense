@@ -3,10 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Only load code from this site, and only talk to known AI providers. To use another
+       OpenAI-compatible provider, add its https host to connect-src. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://api.anthropic.com https://api.openai.com https://openrouter.ai https://api.groq.com https://api.mistral.ai https://api.deepseek.com https://api.together.xyz https://generativelanguage.googleapis.com http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'self'; manifest-src 'self'; worker-src 'none'">
+  <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#0f1216">
-  <title>CarSense: AI car health check</title>
+  <title>CarSense: car health check on your phone</title>
+  <meta name="description" content="Plug a cheap Bluetooth OBD-II dongle into your car and get a plain-English health check on your phone: trouble codes explained, live data, battery test, fuel economy and trip log. Free, open source, no app install.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="CarSense: car health check on your phone">
+  <meta property="og:description" content="Existing OBD apps show the data. CarSense explains it. Trouble codes in plain English, live data, battery test, trip log, optional AI diagnosis.">
+  <meta property="og:url" content="https://staedia.github.io/carsense/">
+  <meta property="og:image" content="https://staedia.github.io/carsense/app/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -26,7 +40,7 @@
     <section class="card" id="connectCard">
       <div class="status-row">
         <span class="dot" id="statusDot"></span>
-        <span id="statusText">Not connected</span>
+        <span id="statusText" aria-live="polite">Not connected</span>
       </div>
       <p class="hint" id="connectHint">Plug the dongle into the port under the dashboard, turn the ignition on, then connect.</p>
       <div class="btn-row" id="connectButtons">
@@ -57,7 +71,7 @@
         <div><span class="t-label">Cost</span><strong id="tripCost">–</strong></div>
       </div>
       <button class="btn wide" id="tripBtn">Start trip</button>
-      <p class="hint" id="tripHint" hidden>Keep this screen open while you drive. Phones pause web apps in the background.</p>
+      <p class="hint" id="tripHint" hidden>Keep this screen open while you drive (phones pause web apps in the background). Don't touch the phone while driving.</p>
     </section>
 
     <section class="card" id="batteryCard" hidden>
@@ -125,8 +139,34 @@
   </main>
 
   <footer>
-    CarSense gives educational estimates, not a professional diagnosis. For anything serious, see a mechanic.
+    <p>CarSense gives educational estimates, not a professional diagnosis. For anything serious, see a mechanic. Never use your phone while driving.</p>
+    <p><button class="link-btn" id="aboutBtn" type="button">About &amp; privacy</button> · <a href="https://github.com/Staedia/carsense" target="_blank" rel="noopener noreferrer">Source code</a></p>
   </footer>
+
+  <dialog id="about">
+    <form method="dialog">
+      <h2 tabindex="-1" autofocus>About CarSense</h2>
+      <p>A free, open-source side project: plug a Bluetooth OBD-II dongle into your car and get a plain-English health check on your phone. Existing OBD apps show the data; CarSense explains it.</p>
+      <h3>Your privacy</h3>
+      <ul class="plain">
+        <li>CarSense has <strong>no server, no accounts and no tracking</strong>. It's static files hosted on GitHub Pages.</li>
+        <li>Your settings, API key and trips stay <strong>on this device</strong>, in the browser's storage. Delete them any time in Settings.</li>
+        <li>Without an AI key, <strong>nothing leaves your phone</strong>. Everything except the AI diagnosis works offline.</li>
+        <li>With an AI key, each health check sends a short summary (sensor readings, trouble codes, car make/model and the first 11 characters of the VIN) straight from your phone to the AI provider you chose. Never your location or trips. That provider's privacy policy applies.</li>
+      </ul>
+      <h3>Your car</h3>
+      <ul class="plain">
+        <li>CarSense only <strong>reads</strong> data. It never clears codes or changes anything in your car.</li>
+        <li>Most Bluetooth OBD dongles have no PIN, so anyone nearby could connect while it's awake. Unplug it when you're not using it.</li>
+      </ul>
+      <h3>Safety</h3>
+      <ul class="plain">
+        <li>Set things up before you drive. Never use your phone while driving; let a passenger do it or mount the phone and leave it.</li>
+        <li>Reports are educational estimates, not a professional diagnosis. If in doubt, or if the report says stop, see a mechanic.</li>
+      </ul>
+      <div class="btn-row end"><button class="btn primary" value="close">Close</button></div>
+    </form>
+  </dialog>
 
   <dialog id="settings">
     <form method="dialog" id="settingsForm">
@@ -154,7 +194,8 @@
           <label for="openaiModel">Model</label>
           <input id="openaiModel" type="text" placeholder="gpt-4o-mini">
         </div>
-        <p class="hint">Keys are saved only in this browser on this device.</p>
+        <p class="hint" data-for="claude">Get a key at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">console.anthropic.com</a>. Tip: make a key just for CarSense and set a monthly spending limit there. A health check costs about a cent.</p>
+        <p class="hint">Your key is saved only in this browser on this device and sent only to the AI provider you choose. CarSense has no server and never sees it.</p>
       </fieldset>
 
       <fieldset>
@@ -184,6 +225,12 @@
           <div><label for="currency">Currency symbol</label><input id="currency" type="text" maxlength="3" placeholder="$"></div>
         </div>
         <p class="hint">Used to work out what each trip cost.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Your data</legend>
+        <p class="hint">Settings, your API key and trips are stored only on this device.</p>
+        <button class="btn danger" type="button" id="wipeData">Delete all CarSense data on this device</button>
       </fieldset>
 
       <div class="btn-row end">
