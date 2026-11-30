@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // Trip log: distance, time, idling, speed and fuel for one drive, worked out
 // from the live readings. Fuel comes from FuelTracker (fuel-rate sensor, or
 // estimated from air flow). Everything stays on the phone.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // Web Bluetooth transport for BLE OBD-II dongles (Veepeak OBDCheck BLE,
 // vLinker, OBDLink CX and most ELM327 BLE clones).
 // Works in Chrome/Edge on Android, Windows, macOS, ChromeOS and Linux.

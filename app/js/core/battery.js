@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // Battery test: three readings that together say a lot about a 12 V battery
 // and the charging system, using only the dongle's own voltmeter (ATRV):
 //   1. resting voltage, engine off  (how charged is it?)

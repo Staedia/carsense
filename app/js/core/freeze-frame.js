@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // Freeze frame (Mode 02): when a trouble code sets, the engine computer
 // saves a snapshot of the sensors at that moment. It answers "what was the
 // car doing when this happened?": cold or warm engine, idling or at speed,

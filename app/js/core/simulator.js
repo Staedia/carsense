@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // A fake ELM327 dongle plugged into a fake 2019-ish petrol car.
 // It implements the same send(cmd) interface as the Bluetooth transport,
 // so the whole app (protocol parsing included) runs exactly as it will

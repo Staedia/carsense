@@ -6,7 +6,7 @@
 
 [![Tests](https://github.com/Staedia/carsense/actions/workflows/test.yml/badge.svg)](https://github.com/Staedia/carsense/actions/workflows/test.yml)
 ![No dependencies](https://img.shields.io/badge/dependencies-0-3ecf8e)
-![License: MIT](https://img.shields.io/badge/license-MIT-f5a623)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-f5a623)](LICENSE)
 
 ### ▶ [Try it now](https://staedia.github.io/carsense/): tap **Try demo**, no dongle needed
 
@@ -133,4 +133,14 @@ docs/                        screenshots and project notes
 
 ## License
 
-[MIT](LICENSE)
+Copyright (C) 2026 Staedia
+
+CarSense is free and open source under the **[GNU Affero General Public License v3.0](LICENSE)** (AGPL-3.0-only):
+
+- **You can** use it, study it, change it and share it, for free.
+- **If you share a modified version, or run one as a website or app for others,** you must publish your full source code under the same licence and keep this copyright notice.
+- That means nobody can take CarSense, close it up and sell it as their own.
+
+**Commercial licence:** if you'd like to use CarSense in a product or service without the AGPL's requirements, a separate commercial licence is available. Get in touch by opening an [issue](https://github.com/Staedia/carsense/issues) or through my GitHub profile.
+
+**Contributing:** contributions are welcome. By submitting a pull request, you agree that your contribution can be distributed under the AGPL-3.0 and under the commercial licence above.

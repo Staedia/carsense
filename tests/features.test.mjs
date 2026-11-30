@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // Driver-facing extras: readiness monitors, misfire counters, VIN,
 // dongle voltage, fuel economy and the battery test.
 import { test } from 'node:test';

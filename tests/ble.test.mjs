@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // Tests the Bluetooth transport against a fake Web Bluetooth device that
 // answers like a real BLE dongle: replies split into small 20-byte packets,
 // ending with the '>' prompt.

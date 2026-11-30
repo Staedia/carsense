@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // Diagnostic Trouble Codes (DTCs): decoding the two-byte format and a
 // lookup table of common generic (SAE) powertrain codes. The fuller offline
 // library with plain-English explanations is in dtc-library.js.

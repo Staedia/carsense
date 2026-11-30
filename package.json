@@ -8,5 +8,5 @@
     "demo": "node cli/demo.mjs",
     "serve": "node cli/serve.mjs"
   },
-  "license": "MIT"
+  "license": "AGPL-3.0-only"
 }

@@ -8,7 +8,7 @@ _Last updated: 30 Nov 2026_
 
 - **What:** a car health check that runs on a phone. OBD-II Bluetooth (BLE) dongle → web app (Web Bluetooth) → plain-English report. An AI (Claude or any OpenAI-compatible model) writes the diagnosis when an API key is set; everything else works offline for free.
 - **Pitch:** "Existing OBD apps show the data; this explains it."
-- **Status:** public side project / portfolio piece, free and open source (MIT), not for sale. Priorities: ease of use, accuracy, a good portfolio story.
+- **Status:** public side project / portfolio piece, free and open source (AGPL-3.0-only, see Decisions), not for sale. Priorities: ease of use, accuracy, a good portfolio story.
 - **Live site:** https://staedia.github.io/carsense/ (GitHub Pages, deploys from `main`, root folder; root `index.html` forwards to `app/`)
 - **Repo:** https://github.com/Staedia/carsense
 - **Owner's car:** 2019 MG ZS, 1.5 L petrol, CAN bus (the default vehicle in Settings)
@@ -107,6 +107,13 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
 - **Sharing:** link-preview tags and image (`app/og-image.png`) for LinkedIn/WhatsApp etc.; PNG home-screen icons (180/192/512).
 - **GitHub:** README rewritten as a portfolio page (pitch, screenshots, try-it link, privacy, how it works); fresh screenshots in `docs/`; GitHub Actions workflow running the tests on every push and PR; `SECURITY.md`; `docs/social-preview.png` to upload as the repo's social preview image (Settings → General → Social preview).
 - To add another AI provider, its host must be added to `connect-src` in the CSP in `app/index.html`.
+
+### 30 Nov 2026: licence changed to AGPL-3.0
+- Switched from MIT to **AGPL-3.0-only** (repo had 0 forks at the time), so nobody can take the code, close it and sell it. Anyone distributing or hosting a modified version must publish their source.
+- **Dual licensing:** commercial licences are available from the owner for anyone who wants to use it without the AGPL terms. README asks contributors to agree their contributions can be distributed under both.
+- Copyright holder: Staedia. Every source file has an `SPDX-License-Identifier: AGPL-3.0-only` header. About dialog shows the licence and a source link (the AGPL requires offering source to users of a hosted version).
+- Monetising discussed: owner is pro open source. Preferred options if ever needed: sponsorship/donations, disclosed dongle affiliate links, optional paid "no API key needed" AI tier (pay for hosting convenience, not features). Avoid open-core. Validate demand first (ask commenters; ask what cars they drive for testing).
+- Name "CarSense" is not trademarked; check for existing uses before investing in the brand.
 
 ## Ideas not built yet
 

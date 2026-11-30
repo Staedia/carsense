@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // Fuel economy, worked out from sensors the car already reports.
 //
 // If the car reports fuel rate (PID 0x5E) we use it directly. Otherwise we

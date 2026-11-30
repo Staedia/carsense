@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // Run a full health check against the simulated car from the terminal.
 //
 //   node cli/demo.mjs                       healthy car, offline rules

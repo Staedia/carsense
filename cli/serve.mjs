@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // Serves the app on http://localhost:8080 with no dependencies.
 // Web Bluetooth works on localhost, so Chrome/Edge on your laptop can talk
 // to the real dongle. (For a phone, host it on HTTPS, e.g. GitHub Pages.)

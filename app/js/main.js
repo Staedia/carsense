@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Staedia
 // UI wiring. All the car logic lives in ./core; this file just connects
 // buttons to it and draws the results.
 
