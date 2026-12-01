@@ -26,7 +26,7 @@ It's a web app: no app store, no install, no account. It talks straight to the d
 - **Car status at a glance:** a few seconds after you connect, a traffic-light summary shows the warning light and codes (from every computer, e.g. engine and gearbox), battery, engine warm-up, the car's self-tests, and **early warnings** from the car's own test results: catalytic converter, O2 sensors, valve timing and more, each judged against the car's own pass/fail limits, so you hear about a part that's wearing out before it sets a code.
 - **Check all systems (full module scan):** reads fault codes from every computer that answers, not just the engine: on many cars ABS, airbags, body and instrument cluster too. Each code shows its failure type (e.g. "circuit open", "no signal") and whether it's active now, stored, pending or a past fault. The first scan finds the modules (about 30 seconds) and remembers them, so later scans take seconds. Read-only: it can't clear codes or control anything.
 - **Health history and trends:** each connection saves a small snapshot on the phone. Over weeks, slow changes show up, like a battery losing charge or a self-test result creeping towards its limit.
-- **Trouble codes explained:** ~370 generic codes in an offline library. Each says what it means, how serious it is (Stop driving / Fix soon / Fix when you can / Minor), common causes, what to check and whether it's safe to drive. There's also a lookup box that works without a dongle.
+- **Trouble codes explained:** ~415 generic codes in an offline library. Each says what it means, how serious it is (Stop driving / Fix soon / Fix when you can / Minor), common causes, what to check and whether it's safe to drive. There's also a lookup box that works without a dongle.
 - **Freeze frame:** what the car was doing when a code was set, e.g. *"Set at 64 km/h with a warm engine (87°C), 2,210 rpm, 47% load."*
 - **Live data in plain English:** speed, RPM, coolant, battery, fuel economy, fuel tank, engine load, oil temp. A "Show all sensors" switch adds fuel trims, O2 sensors, air flow, catalyst temperature and more, each with a short hint.
 - **Battery test:** resting voltage, the dip while starting and the charging voltage, measured by the dongle itself, with a verdict.
@@ -41,7 +41,7 @@ It's a web app: no app store, no install, no account. It talks straight to the d
 - The scan is condensed into a ~300-token summary, so each check costs about a cent. The prompt makes the AI cite the data, never claim certainty and put safety first.
 - If the AI call fails for any reason, you get the offline report instead.
 
-**Demo mode:** nine simulated cars (healthy, out for a drive, running lean, misfire, overheating, charging fault, worn catalyst, weak battery, codes recently cleared), so anyone can try it without hardware.
+**Demo mode:** twelve simulated cars (healthy, out for a drive, just started, ageing catalyst, faults in other modules, running lean, misfire, overheating, charging fault, weak battery, codes recently cleared, worn catalyst), so anyone can try it without hardware.
 
 ## Use it in your car
 
@@ -74,7 +74,7 @@ OBD-II port ──► BLE dongle ──Bluetooth──► phone web app ──�
                                               └── LLM (optional: Claude / OpenAI-compatible)
 ```
 
-- **Protocol:** `elm327.js` speaks the ELM327 command language that almost every cheap dongle uses: setup, protocol detection, response cleaning, and multi-frame (ISO-TP) reassembly. It reads Mode 01 (live data), 02 (freeze frame), 03/07 (codes), 06 (misfire counters) and 09 (VIN), plus the dongle's own voltmeter.
+- **Protocol:** `elm327.js` speaks the ELM327 command language that almost every cheap dongle uses: setup, protocol detection, response cleaning, and multi-frame (ISO-TP) reassembly. It reads Mode 01 (live data), 02 (freeze frame), 03/07 (codes), 06 (the car's self-test results, including misfire counters) and 09 (VIN), plus the dongle's own voltmeter. With headers on, it keeps each computer's replies apart when several answer at once.
 - **Compact summary:** `scan.js` samples sensors for 10–90 seconds and reduces the readings to statistics (avg/min/max, temperature trends, idle stability, O2 switch counts), which keeps it to a few hundred tokens.
 - **Two report engines, one format:** `rules.js` (offline) and `analyze.js` (AI) produce the same report shape, so the app works with or without a key, and the AI never leaves you with nothing.
 - **Simulator:** `simulator.js` is a fake dongle and car behind the same `send(command)` interface as the Bluetooth link. Demo mode and the tests run the real protocol code end to end.
@@ -85,7 +85,7 @@ OBD-II port ──► BLE dongle ──Bluetooth──► phone web app ──�
 Needs Node.js 18+. There's nothing to install.
 
 ```bash
-npm test                                         # 85 tests
+npm test                                         # 89 tests
 npm run serve                                    # app at http://localhost:8080 (Bluetooth works on localhost)
 node cli/demo.mjs --list                         # list simulated cars
 node cli/demo.mjs --scenario misfire             # full health check in the terminal
@@ -109,6 +109,10 @@ app/
     transport-ble.js         Web Bluetooth link (queued commands, packet reassembly)
     elm327.js                ELM327 protocol and OBD-II requests
     pids.js                  sensor decoding, self-tests, Mode 06 records, VIN
+    selftests.js             judging the car's self-test results against their limits
+    glance.js, history.js    Car status at a glance, health history and trends
+    modules.js               Check all systems: finding modules and reading their codes (UDS)
+    capability.js            car capability report
     dtc.js, dtc-library.js   trouble-code decoding and the offline code library
     freeze-frame.js          Mode 02 snapshot and its description
     scan.js                  health check: codes + live sampling + compact summary
@@ -123,7 +127,8 @@ docs/                        screenshots and project notes
 
 ## Limits
 
-- **Generic OBD-II only:** engine and emissions data. ABS, airbags and body modules need manufacturer-specific protocols.
+- **Manufacturer-specific codes are read, not explained.** CarSense shows them, labelled as manufacturer-specific, with their failure type (e.g. "actuator stuck"); what the code itself refers to is the car maker's own information.
+- **Not every system is reachable.** Check all systems only sees modules that answer standard requests through the OBD port. Some cars put systems behind a security gateway, or on a separate network a standard dongle can't reach (e.g. Ford's MS-CAN), and some modules (often airbags) only answer in workshop mode.
 - **Estimates:** fuel economy without a fuel-rate sensor is estimated from air flow (petrol only, about ±10%). Battery readings from a dongle are accurate to about ±0.2 V.
 - **Misfire counters** are only read on CAN cars (2008+ in most markets), and not every car reports them.
 - **Screen must stay on:** phones pause web apps in the background, so trips only log while the app is open. A native app would be needed for background monitoring.
@@ -131,7 +136,8 @@ docs/                        screenshots and project notes
 
 ## Roadmap
 
-- Health history: chart fuel trims, battery and misfires over weeks to catch slow trends
+- Charts for health history (fuel trims, battery, misfires) over weeks
+- "Your car" summary: what CarSense can and can't read on each car, shown after the first connection
 - One-tap used-car check report
 - Guided tests: thermostat, vacuum leak, O2 sensor response
 - Alerts while driving; dashboard/HUD mode

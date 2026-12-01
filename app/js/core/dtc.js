@@ -137,6 +137,8 @@ export function describeDtc(code) {
   const lib = explainDtc(code);
   if (lib?.known) return { code, description: lib.title, known: true };
   if (KNOWN[code]) return { code, description: KNOWN[code], known: true };
+  // Same wording as the code library and Car status for codes it doesn't explain.
+  if (lib?.title) return { code, description: lib.title, known: false };
   const family = FAMILY[code.slice(0, 2)] || 'Trouble code';
   return { code, description: `${family} (not in local table)`, known: false };
 }

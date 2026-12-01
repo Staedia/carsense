@@ -1,7 +1,7 @@
 {
   "name": "carsense",
   "version": "0.1.0",
-  "description": "OBD-II dongle + phone + LLM car health checker",
+  "description": "Plain-English car health check on your phone, from a Bluetooth OBD-II dongle",
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
