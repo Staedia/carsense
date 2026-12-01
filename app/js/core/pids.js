@@ -86,6 +86,10 @@ export const PIDS = {
     decode: ([a, b]) => ((256 * a + b) * 2) / 65536, encode: (v) => two((v * 65536) / 2),
   },
   0x46: { key: 'ambient_temp_c', label: 'Outside air', unit: '°C', precision: 0, once: true, ...temp },
+  0x4e: {
+    key: 'minutes_since_codes_cleared', label: 'Time since codes cleared', unit: 'min', precision: 0, once: true,
+    decode: ([a, b]) => 256 * a + b, encode: (v) => two(v),
+  },
   0x5c: { key: 'oil_temp_c', label: 'Oil temp', unit: '°C', precision: 0, ...temp },
   0x5e: {
     key: 'fuel_rate_lph', label: 'Fuel rate', unit: 'L/h', precision: 2,
@@ -137,6 +141,20 @@ export function encodeMonitorStatus({ milOn, dtcCount, incomplete = [] }) {
   let d = 0;
   SPARK.forEach((n, i) => { if (n && has(n) && c & (1 << i)) d |= 1 << i; });
   return [(milOn ? 0x80 : 0) | (dtcCount & 0x7f), b, c, d];
+}
+
+// PID 0x03: fuel system status. Tells us whether the engine has warmed up
+// enough for normal fuel control ("closed loop").
+const FUEL_STATUS = {
+  0x01: { state: 'warming', label: 'Warming up (open loop, engine still cold)' },
+  0x02: { state: 'ready', label: 'Warmed up (closed loop, normal)' },
+  0x04: { state: 'ready', label: 'Normal (open loop while accelerating hard or coasting)' },
+  0x08: { state: 'fault', label: 'Fuel control fault (open loop due to a system fault)' },
+  0x10: { state: 'fault', label: 'Closed loop, but an O2 sensor fault is suspected' },
+};
+export function decodeFuelSystemStatus([a = 0]) {
+  if (a === 0) return { state: 'off', label: 'Engine off' };
+  return FUEL_STATUS[a] || { state: 'unknown', label: `Status ${a}` };
 }
 
 // Mode 06 (on-board test results, CAN cars): the car's own misfire counters.

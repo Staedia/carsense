@@ -21,8 +21,8 @@ function mulberry32(seed) {
 }
 
 export const DEFAULT_SUPPORTED = [
-  0x01, 0x04, 0x05, 0x06, 0x07, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11,
-  0x14, 0x15, 0x1f, 0x21, 0x2f, 0x30, 0x31, 0x3c, 0x42, 0x44, 0x46,
+  0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11,
+  0x14, 0x15, 0x1f, 0x21, 0x2f, 0x30, 0x31, 0x3c, 0x42, 0x44, 0x46, 0x4e,
 ];
 
 // Made-up VIN in a valid format (model year code K = 2019).
@@ -32,15 +32,28 @@ const SIM_VIN = 'LSJA24000KS000001';
 // With gateway: true, only the engine (and gearbox) answer, like many newer cars.
 // Like the real MG ZS, most modules decline the "name" request (F197) and
 // only give a part number (F187) or supplier (F18A).
+// Values are text, or byte arrays for records sent as packed digits (as the
+// real MG ZS does: part number 10 42 50 27 01, padded with AA).
 const SIM_MODULES = {
   0x7e0: { reply: '7E8', ids: { 0x97: '1.5VCT' } },
-  0x720: { reply: '728', ids: { 0x87: '10318220', 0x8a: 'SIMCLUSTER' } },
+  0x720: { reply: '728', ids: { 0x87: [0x10, 0x42, 0x50, 0x27, 0x01, 0xaa, 0xaa], 0x8a: [0x05, 0x44, 0x76, 0x44, 0x91, 0xaa] } },
   0x726: { reply: '72E', ids: { 0x97: 'ABS' } },
-  0x740: { reply: '748', ids: { 0x87: '10471234', 0x8a: 'SIMBCM' } },
+  0x740: { reply: '748', ids: { 0x87: [0x10, 0x33, 0x70, 0x10, 0x01, 0xaa], 0x8a: [0xff, 0xff, 0xff, 0xff, 0xff, 0xaa], 0x91: [0x10, 0x32, 0x72, 0x44, 0x01] } },
   0x752: { reply: '75A', ids: { 0x97: 'AIRBAG' } },
 };
-// Mode 06 test groups the fake engine computer reports (misfire ones are added per cylinder).
-const SIM_MIDS = [0x01, 0x02, 0x21, 0x3b, 0x3d, 0x41, 0x42, 0x81];
+// Mode 06 test groups the fake engine computer reports (misfire ones are
+// added per cylinder), like the real MG ZS: O2 sensors, catalyst, valve
+// timing, O2 heaters. Each record: [TID, unit/scaling ID, value, min, max].
+const SIM_MIDS = [0x01, 0x02, 0x21, 0x35, 0x36, 0x41, 0x42];
+const SIM_TESTS = {
+  0x01: [[0x01, 0x0a, 0x0190, 0x0000, 0x0320], [0x85, 0x10, 0x0060, 0x0000, 0x00c8]], // O2 B1S1: switch time, response
+  0x02: [[0x07, 0x0a, 0x0320, 0x01f4, 0xffff]], // O2 B1S2: max voltage, lower limit only
+  0x21: [[0x80, 0x01, 0x0080, 0x0000, 0x0200]], // catalyst: lower is better, limit 0x200
+  0x35: [[0x80, 0x9c, 0x0010, 0xff00, 0x0100]], // VVT bank 1: signed deviation within ±256
+  0x36: [[0x80, 0x9c, 0xffe0, 0xff00, 0x0100]], // VVT bank 2
+  0x41: [[0x81, 0x14, 0x2710, 0x0bb8, 0x4e20]], // O2 heater B1S1: resistance window
+  0x42: [[0x81, 0x14, 0x2af8, 0x0bb8, 0x4e20]], // O2 heater B1S2
+};
 
 // Signals that drop to zero (or near it) when the engine is off.
 const ENGINE_OFF = {
@@ -69,6 +82,7 @@ const BASE = {
   distance_since_codes_cleared_km: () => 4821,
   distance_with_mil_km: () => 0,
   warmups_since_codes_cleared: () => 212,
+  minutes_since_codes_cleared: () => 9240,
   engine_run_time_s: (t) => 840 + t,
   catalyst_temp_c: (t, n) => 420 + n(4),
   commanded_lambda: () => 1,
@@ -101,6 +115,24 @@ export const SCENARIOS = {
       intake_map_kpa: (t, n) => 34 + 0.4 * Math.max(0, 55 + 45 * Math.sin(t / 12)) + n(1.5),
       catalyst_temp_c: (t, n) => 520 + n(8),
     },
+  },
+  cold: {
+    label: 'Just started (cold engine)',
+    description: 'Healthy car started a minute ago. The engine is still warming up, so readings settle over the next few minutes.',
+    stored: [], pending: [], milOn: false,
+    signals: {
+      coolant_temp_c: (t, n) => Math.min(88, 31 + t * 0.4) + n(0.3),
+      rpm: (t, n) => (t < 60 ? 1150 - t * 5 : 850) + n(15),
+      short_term_fuel_trim_pct: (t, n) => n(1),
+      engine_run_time_s: (t) => 60 + t,
+    },
+  },
+  ageing: {
+    label: 'Ageing catalyst (early warning)',
+    description: 'No codes and no warning light yet, but the catalytic converter is close to failing the car\'s own test.',
+    stored: [], pending: [], milOn: false,
+    tests: { 0x21: 0x01d0 }, // 91% of the way to its limit
+    signals: {},
   },
   lean: {
     label: 'Running lean (P0171)',
@@ -165,6 +197,7 @@ export const SCENARIOS = {
     signals: {
       distance_since_codes_cleared_km: () => 14,
       warmups_since_codes_cleared: () => 2,
+      minutes_since_codes_cleared: () => 25,
       long_term_fuel_trim_pct: (t, n) => 6.5 + n(0.3),
     },
   },
@@ -172,6 +205,7 @@ export const SCENARIOS = {
     label: 'Worn catalytic converter (P0420)',
     description: 'Rear O2 sensor copies the front one, a classic sign the catalyst is tired.',
     stored: ['P0420'], pending: [], milOn: true,
+    tests: { 0x21: 0x0230 }, // catalyst test over its limit
     freezeFrame: {
       code: 'P0420',
       values: { coolant_temp_c: 92, rpm: 2480, speed_kmh: 102, engine_load_pct: 38, short_term_fuel_trim_pct: 0.8, long_term_fuel_trim_pct: 2.3, throttle_pct: 19, intake_map_kpa: 52, maf_gps: 16.8, intake_air_temp_c: 29, module_voltage_v: 14.2, timing_advance_deg: 22 },
@@ -288,7 +322,7 @@ export class SimulatedElm {
 
   _modules() {
     const m = { ...SIM_MODULES };
-    if (this.gearboxEcu) m[0x7e1] = { reply: '7E9', ids: { 0x87: '10012345' } };
+    if (this.gearboxEcu) m[0x7e1] = { reply: '7E9', ids: { 0x87: [0x10, 0x00, 0x59, 0x01, 0x01, 0xaa], 0x8a: [0x06, 0x90, 0x65, 0x88, 0x77] } };
     if (this.gateway) {
       for (const id of Object.keys(m).map(Number)) if (id !== 0x7e0 && id !== 0x7e1) delete m[id];
     }
@@ -364,7 +398,8 @@ export class SimulatedElm {
         const did = parseInt(c.slice(4), 16);
         const val = mod.ids[did];
         if (!val) return [...out, this._frame(mod.reply, [0x7f, 0x22, 0x31])]; // request out of range
-        return [...out, ...this._message([0x62, 0xf1, did, ...[...val].map((ch) => ch.charCodeAt(0))], mod.reply)];
+        const bytes = Array.isArray(val) ? val : [...val].map((ch) => ch.charCodeAt(0));
+        return [...out, ...this._message([0x62, 0xf1, did, ...bytes], mod.reply)];
       }
       if (this.header !== 0x7e0) return [...out, this._frame(mod.reply, [0x7f, parseInt(c.slice(0, 2), 16) || 0, 0x11])];
     }
@@ -387,6 +422,12 @@ export class SimulatedElm {
         // A gearbox computer reports only its own components monitor.
         if (this.gearboxEcu) out.push(this._frame('7E9', [0x41, 0x01, 0x00, 0x04, 0x00, 0x00]));
         out.push(this._frame('7E8', [0x41, 0x01, ...encodeMonitorStatus(status)]));
+        return out;
+      }
+      if (pid === 0x03 && this.supported.includes(0x03)) {
+        // Open loop while cold, closed loop once warm, nothing with the engine off.
+        const status = !this.engineRunning ? 0x00 : this._value('coolant_temp_c') < 70 ? 0x01 : 0x02;
+        out.push(this._frame('7E8', [0x41, 0x03, status, 0x00]));
         return out;
       }
       const def = PIDS[pid];
@@ -425,6 +466,15 @@ export class SimulatedElm {
       if (all.some((m) => m > base + 0x20)) list.push(base + 0x20);
       if (!list.length && base) return [...out, 'NO DATA'];
       return [...out, this._frame('7E8', [0x46, base, ...encodeSupportedBitmap(base, list)])];
+    }
+    if (mode === '06' && c.length === 4 && SIM_TESTS[parseInt(c.slice(2), 16)]) {
+      const mid = parseInt(c.slice(2), 16);
+      const overrides = this.scenario.tests || {};
+      const recs = SIM_TESTS[mid].map(([tid, uas, v, lo, hi]) => {
+        const val = overrides[mid] ?? v;
+        return [mid, tid, uas, val >> 8, val & 0xff, lo >> 8, lo & 0xff, hi >> 8, hi & 0xff];
+      });
+      return [...out, ...this._message([0x46, ...recs.flat()])];
     }
     if (mode === '06' && c.length === 4) {
       const mid = parseInt(c.slice(2), 16);

@@ -6,7 +6,7 @@
 // The Bluetooth transport and the simulator both implement that.
 
 import {
-  PIDS, decodeMonitorStatus, decodeSupportedBitmap, parseMode06Records, decodeVin, hex2,
+  PIDS, decodeMonitorStatus, decodeSupportedBitmap, parseMode06Records, decodeVin, hex2, decodeFuelSystemStatus,
 } from './pids.js';
 import { parseDtcBytes, decodeDtc } from './dtc.js';
 import { FREEZE_PIDS } from './freeze-frame.js';
@@ -104,6 +104,11 @@ export function parseHeaderedResponses(lines, is29bit = false) {
     }
   }
   return out.map(({ id, len, bytes }) => ({ id, bytes: len ? bytes.slice(0, len) : bytes }));
+}
+
+/** Friendly name for a CAN reply address. */
+export function computerName(id) {
+  return { '7E8': 'engine', '7E9': 'gearbox', '7EA': 'hybrid system', '18DAF110': 'engine', '18DAF118': 'gearbox' }[id] || (id ? `computer ${id}` : 'engine');
 }
 
 export class Elm327 {
@@ -262,6 +267,44 @@ export class Elm327 {
     return null;
   }
 
+  /** Mode 06 test groups (MIDs) the engine computer supports, in ranges of 32. */
+  async readSupportedMids() {
+    if (!this.isCan) return [];
+    const mids = new Set();
+    for (let base = 0x00; base <= 0xe0; base += 0x20) {
+      if (base && !mids.has(base)) break;
+      const lines = await this.command(`06${hex2(base)}`, 3000);
+      if (findError(lines)) break;
+      for (const b of parseResponses(lines)) {
+        if (b[0] === 0x46 && b[1] === base && b.length >= 6) decodeSupportedBitmap(base, b.slice(2, 6)).forEach((x) => mids.add(x));
+      }
+    }
+    return [...mids].filter((x) => x % 0x20 !== 0).sort((a, b) => a - b);
+  }
+
+  /**
+   * The car's own self-test results (Mode 06) with their pass/fail limits,
+   * for every supported test group except the misfire counters.
+   * Returns raw records [{ mid, tid, uasid, value, min, max }].
+   */
+  async readTestResults() {
+    const mids = (await this.readSupportedMids()).filter((m) => m < 0xa1 || m > 0xad);
+    const out = [];
+    for (const mid of mids) {
+      const lines = await this.command(`06${hex2(mid)}`, 3000);
+      if (findError(lines)) continue;
+      for (const bytes of parseResponses(lines)) out.push(...parseMode06Records(bytes).filter((r) => r.mid === mid));
+    }
+    return out;
+  }
+
+  /** Fuel system status (PID 03): warming up, warmed up, or a fault. */
+  async readFuelSystemStatus() {
+    if (!this.supports(0x03)) return null;
+    const data = await this.readRaw(0x03);
+    return data ? decodeFuelSystemStatus(data) : null;
+  }
+
   /**
    * Per-cylinder misfire counters from Mode 06 (CAN cars only). Many cars
    * count misfires long before they set a P030x code.
@@ -353,14 +396,24 @@ export class Elm327 {
 
   // mode: '03' stored codes, '07' pending codes
   async readDtcs(mode = '03') {
-    // Each computer (engine, gearbox...) reports its own codes; read them
-    // labelled so multi-frame lists from two computers can't get mixed up.
+    return [...new Set((await this.readDtcsByComputer(mode)).map((x) => x.code))];
+  }
+
+  /**
+   * Codes with the computer that reported them: [{ code, computer }].
+   * Each computer (engine, gearbox...) reports its own codes; they're read
+   * labelled so multi-frame lists from two computers can't get mixed up.
+   */
+  async readDtcsByComputer(mode = '03') {
     const replies = await this.requestAll(mode, 8000);
     const expect = parseInt(mode, 16) + 0x40;
-    const codes = new Set();
-    for (const { bytes } of replies) {
-      if (bytes[0] === expect) parseDtcBytes(bytes, this.isCan).forEach((c) => codes.add(c));
+    const out = [];
+    for (const { id, bytes } of replies) {
+      if (bytes[0] !== expect) continue;
+      for (const code of parseDtcBytes(bytes, this.isCan)) {
+        if (!out.some((x) => x.code === code)) out.push({ code, computer: computerName(id) });
+      }
     }
-    return [...codes];
+    return out;
   }
 }

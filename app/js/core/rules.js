@@ -29,6 +29,13 @@ const codesIn = (summary) => [
   ...summary.trouble_codes.pending.map((c) => c.code),
 ];
 
+const SELF_TEST_CHECKS = {
+  'Catalytic converter': ['Fix any misfire or fuel mix problem first; they wear catalysts out', 'Check for exhaust leaks before the rear O2 sensor', 'Have the rear O2 sensor tested before replacing the converter'],
+  'Oxygen sensors': ['Check for exhaust leaks near the sensors', 'Consider replacing O2 sensors over about 150,000 km'],
+  'O2 sensor heaters': ['Check the O2 sensor heater fuse and wiring', 'Replace the affected O2 sensor if the heater has failed'],
+  'Valve timing (VVT)': ['Check the oil level and top up with the correct grade', 'Change the oil if it is due', 'If it keeps getting worse, have the timing chain and oil control valve checked'],
+};
+
 export function ruleBasedReport(summary) {
   const r = summary.readings || {};
   const ctx = summary.context || {};
@@ -215,6 +222,25 @@ export function ruleBasedReport(summary) {
       drive = 'with caution';
       driveNote = fam.note || 'Get this checked soon and avoid long trips until then.';
     }
+  }
+
+  // The car's own self-test results: failing or close to the limit.
+  for (const t of summary.self_test_results || []) {
+    if (t.result === 'passing') continue;
+    const failing = t.result === 'failing';
+    const related = /catalytic/i.test(t.part) ? findings.find((f) => f.codes.includes('P0420')) : null;
+    const reason = `The car's own ${t.part.toLowerCase()} test is ${failing ? 'failing' : `passing but ${Math.round(t.position * 100)}% of the way to its limit`}.`;
+    if (related) {
+      related.reason = `${related.reason} ${reason}`;
+      related.confidence = 'high';
+      continue;
+    }
+    findings.push({
+      severity: failing ? 2 : 1, confidence: failing ? 'high' : 'medium', codes: [],
+      cause: failing ? `${t.part}: failing its self-test` : `${t.part}: early warning`,
+      reason: `${reason}${failing ? '' : ' No trouble code yet, but it may set one if it gets worse.'}`,
+      checks: SELF_TEST_CHECKS[t.part] || ['Run the check again after a few drives to see if it gets worse'],
+    });
   }
 
   // Say when the code was set, from the freeze frame snapshot.

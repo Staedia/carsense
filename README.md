@@ -23,6 +23,8 @@ It's a web app: no app store, no install, no account. It talks straight to the d
 ## Features
 
 **Free and offline (no AI, no internet needed)**
+- **Car status at a glance:** a few seconds after you connect, a traffic-light summary shows the warning light and codes (from every computer, e.g. engine and gearbox), battery, engine warm-up, the car's self-tests, and **early warnings** from the car's own test results: catalytic converter, O2 sensors, valve timing and more, each judged against the car's own pass/fail limits, so you hear about a part that's wearing out before it sets a code.
+- **Health history and trends:** each connection saves a small snapshot on the phone. Over weeks, slow changes show up, like a battery losing charge or a self-test result creeping towards its limit.
 - **Trouble codes explained:** ~370 generic codes in an offline library. Each says what it means, how serious it is (Stop driving / Fix soon / Fix when you can / Minor), common causes, what to check and whether it's safe to drive. There's also a lookup box that works without a dongle.
 - **Freeze frame:** what the car was doing when a code was set, e.g. *"Set at 64 km/h with a warm engine (87°C), 2,210 rpm, 47% load."*
 - **Live data in plain English:** speed, RPM, coolant, battery, fuel economy, fuel tank, engine load, oil temp. A "Show all sensors" switch adds fuel trims, O2 sensors, air flow, catalyst temperature and more, each with a short hint.
@@ -82,7 +84,7 @@ OBD-II port ──► BLE dongle ──Bluetooth──► phone web app ──�
 Needs Node.js 18+. There's nothing to install.
 
 ```bash
-npm test                                         # 57 tests
+npm test                                         # 78 tests
 npm run serve                                    # app at http://localhost:8080 (Bluetooth works on localhost)
 node cli/demo.mjs --list                         # list simulated cars
 node cli/demo.mjs --scenario misfire             # full health check in the terminal
