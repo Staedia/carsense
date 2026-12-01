@@ -351,6 +351,11 @@ const VVT = [
   ['P0024', 'Camshaft B timing over-advanced or system performance (bank 2)'], ['P0025', 'Camshaft B timing over-retarded (bank 2)'],
 ];
 VVT.forEach(([c, t]) => add(c, t, 'vvt'));
+// Camshaft slow response: P000A-P000D.
+add('P000A', 'Camshaft A position slow response (bank 1)', 'vvt');
+add('P000B', 'Camshaft B position slow response (bank 1)', 'vvt');
+add('P000C', 'Camshaft A position slow response (bank 2)', 'vvt');
+add('P000D', 'Camshaft B position slow response (bank 2)', 'vvt');
 add('P0016', 'Crankshaft/camshaft position correlation (bank 1, sensor A)', 'crankCam');
 add('P0017', 'Crankshaft/camshaft position correlation (bank 1, sensor B)', 'crankCam');
 add('P0018', 'Crankshaft/camshaft position correlation (bank 2, sensor A)', 'crankCam');
@@ -514,7 +519,28 @@ add('P0730', 'Incorrect gear ratio', 'transmission');
 for (let g = 1; g <= 5; g++) add(p(730 + g), `Gear ${g} incorrect ratio`, 'transmission');
 add('P0740', 'Torque converter clutch circuit', 'transmission');
 add('P0741', 'Torque converter clutch circuit performance or stuck off', 'transmission');
-'ABCD'.split('').forEach((l, i) => add(p(750 + 5 * i), `Shift solenoid ${l}`, 'transmission'));
+add('P0742', 'Torque converter clutch circuit stuck on', 'transmission');
+add('P0743', 'Torque converter clutch circuit electrical', 'transmission');
+add('P0744', 'Torque converter clutch circuit intermittent', 'transmission');
+// Shift solenoids A-E: P0750-P0774, five codes each.
+'ABCDE'.split('').forEach((l, i) => {
+  const b = 750 + 5 * i;
+  add(p(b), `Shift solenoid ${l}`, 'transmission');
+  add(p(b + 1), `Shift solenoid ${l} performance or stuck off`, 'transmission');
+  add(p(b + 2), `Shift solenoid ${l} stuck on`, 'transmission');
+  add(p(b + 3), `Shift solenoid ${l} electrical`, 'transmission');
+  add(p(b + 4), `Shift solenoid ${l} intermittent`, 'transmission');
+});
+// Shift solenoid F: P2706-P2710.
+add('P2706', 'Shift solenoid F', 'transmission');
+add('P2707', 'Shift solenoid F performance or stuck off', 'transmission');
+add('P2708', 'Shift solenoid F stuck on', 'transmission');
+add('P2709', 'Shift solenoid F electrical', 'transmission');
+add('P2710', 'Shift solenoid F intermittent', 'transmission');
+add('P0780', 'Shift error', 'transmission');
+add('P0867', 'Transmission fluid pressure', 'transmission');
+add('P0868', 'Transmission fluid pressure low', 'transmission');
+add('P0869', 'Transmission fluid pressure high', 'transmission');
 
 // Network (U) codes: lost communication with a named module.
 const U = {
@@ -523,6 +549,10 @@ const U = {
   U0121: 'Lost communication with ABS module', U0140: 'Lost communication with body control module (BCM)',
   U0151: 'Lost communication with airbag module', U0155: 'Lost communication with instrument cluster',
   U0164: 'Lost communication with climate control (HVAC) module', U0401: 'Invalid data received from engine computer (ECM/PCM A)',
+  U0129: 'Lost communication with brake system control module', U0131: 'Lost communication with power steering module',
+  U0146: 'Lost communication with gateway A', U0168: 'Lost communication with vehicle security (immobiliser) module',
+  U0184: 'Lost communication with radio', U0198: 'Lost communication with telematics module',
+  U0199: 'Lost communication with door control module A',
 };
 for (const [c, t] of Object.entries(U)) add(c, t, 'network');
 

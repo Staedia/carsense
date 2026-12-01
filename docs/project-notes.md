@@ -252,6 +252,21 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
 - Code library advice no longer says "clear the code" (CarSense can't); it now says "have the code cleared (any garage can)".
 - **To check on the real MG:** which of the 8 modules answer 19 02 and what codes they hold.
 
+### 1 Dec 2026: first real Car status and module scan on the MG (fixes in version 2026-12-01.7)
+- **Car status:** Watch, "oxygen sensors near their limit". Everything else good: no codes, 14.1 V charging, warmed up (77°C), 7/7 self-tests, codes last cleared 16,835 km / 46 days ago; catalyst, VVT and O2 heaters OK.
+  - The O2 warning is **unverified**: some manufacturer Mode 06 tests may not mean "closer to the limit = worse". The raw values are now visible ("Self-test details" in Car status, and in the capability report) so it can be checked.
+- **Scan all modules:** many codes, none active.
+  - Module 761: several "actuator stuck" B1A3E/B1A3F/B1A06 stored, plus B1A05/B1A4B past, and U0146 past. Possibly HVAC flaps; unconfirmed.
+  - B1491 past (another module).
+  - Gearbox (past): P0741, P0742, P0751, P0761, P0766, P2707, P0867, P1731.
+  - Engine (past): P000B.
+  - Likely one event (e.g. a low-voltage start; the battery is borderline) rather than many faults. Advice: if the gearbox shifts normally, don't worry; watch for harsh shifts or slipping.
+- **Fixes:**
+  - Library: P0741-P0744 TCC, shift solenoids A-E (P0750-P0774) and F (P2706-P2710), P0780, P0867-P0869, P000A-P000D, U0129/U0131/U0146/U0168/U0184/U0198/U0199. 415 codes.
+  - Module scan: current codes first, past faults folded into "N past faults (tap to show)" per module, a note that past faults are common, the headline counts current codes per module correctly, and **Copy full list / Download** (plain text with state, failure type and title, totals).
+  - Self-test raw values: `summarizeTestResults` keeps each test's value, limits, limit kind and position; `testDetailText`; shown in Car status (expander) and in the capability report ("SELF-TEST RESULTS").
+- **Waiting for:** the owner's full module list (Copy full list), and the self-test details for the O2 sensors.
+
 ## Ideas not built yet
 
 - Used-car check report: one tap, printable/shareable
