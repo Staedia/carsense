@@ -286,6 +286,21 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
 - **Wording:** PID 4E is engine running time since codes were cleared, not calendar time. It now reads "Since codes were last cleared: 16,835 km and about 1,100 hours of engine running."
 - **Module scan:** **Current** and **Past codes** tabs. The status and headline count current codes only; past codes are grouped per module and folded, with a short explanation. Copy/Download still give the full list.
 
+### 1 Dec 2026: UI redesign, tabs and progressive disclosure (version 2026-12-01.9)
+- **Review findings (before):** after connecting, the page was 4.4 phone screens long, with 9 cards of equal weight. Everyday and expert tools were mixed together, each card had a 4–6 line explanation, there were 8 green rows in Car status when all was fine, and empty "–" gauges and an empty Trips card were shown.
+- **Owner's idea:** hide complicated data in drop-downs. **Agreed approach:** drop-downs for detail within a card; a bottom tab bar for whole features.
+- **New layout** (all card IDs and logic unchanged; only the page arrangement and render code changed):
+  - **Home:** connect card, an intro ("What CarSense does") when not connected, Car status, Health check (symptoms and sample time under "Options"), and the report.
+  - **Live:** gauges appear only once live view starts (a one-line hint before that); "Show all sensors"; trip strip and Start/End trip; "Trip saved. See the Trips tab."
+  - **Trips:** history, totals, export (always available, even when not connected).
+  - **Tools:** battery test, scan all modules, code lookup (works offline), and **Advanced** (capability report) folded.
+  - A "connect on Home" note on Live/Tools when not connected.
+- **Car status is compact:** codes, battery and engine always shown, plus anything that needs attention. Other OK rows fold into "✓ N more checks OK: …", with self-test details inside.
+- **One-line descriptions** on tools, with "ⓘ More about this" expanders for the long text (including alarm notes).
+- **Header:** a connection pill ("Connected" / "Demo" / "Not connected") visible on every tab. The vehicle line no longer shows the full VIN; it only flags a model-year mismatch.
+- **Result:** Home ~1.7 screens connected, Tools ~1.3, everything one tap away.
+- README screenshots regenerated (Car status replaces code lookup in the table).
+
 ## Ideas not built yet
 
 - Used-car check report: one tap, printable/shareable

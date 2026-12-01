@@ -217,6 +217,21 @@ function renderFuelGauge() {
 function setStatus(text, state = '') {
   $('statusText').textContent = text;
   $('statusDot').className = `dot ${state}`;
+  // Short version in the header, visible on every tab.
+  $('pillText').textContent = state === 'on' ? (mode === 'demo' ? 'Demo' : 'Connected') : state === 'busy' ? 'Connecting…' : 'Not connected';
+  $('pillDot').className = `dot ${state}`;
+}
+
+// ---------- tabs ----------
+const VIEWS = ['home', 'live', 'trips', 'tools'];
+function showTab(name) {
+  for (const v of VIEWS) {
+    $(`view-${v}`).hidden = v !== name;
+    const btn = $(`tab-${v}`);
+    btn.classList.toggle('on', v === name);
+    btn.setAttribute('aria-selected', String(v === name));
+  }
+  window.scrollTo({ top: 0 });
 }
 function showError(msg) {
   const box = $('errorBox');
@@ -224,6 +239,10 @@ function showError(msg) {
   box.hidden = !msg;
 }
 function setConnectedUI(connected) {
+  document.body.classList.toggle('connected', connected);
+  $('introCard').hidden = connected;
+  $('advancedCard').hidden = !connected;
+  if (!connected) resetLiveView();
   $('connectButtons').hidden = connected;
   $('showAllWrap').hidden = connected || mode === 'demo';
   $('connectHint').hidden = connected;
@@ -242,11 +261,9 @@ function setConnectedUI(connected) {
 function renderVehicle() {
   const v = settings.vehicle;
   let line = `${v.year} ${v.make} ${v.model} · ${v.fuel}`;
-  if (vin) {
-    line += ` · VIN ${vin}`;
-    const y = vinModelYear(vin);
-    if (y && v.year && y !== Number(v.year)) line += ` (VIN suggests model year ${y}; check Settings)`;
-  }
+  // The VIN itself is in the capability report; only flag a year mismatch here.
+  const y = vin ? vinModelYear(vin) : null;
+  if (y && v.year && y !== Number(v.year)) line += ` · VIN says ${y}, check Settings`;
   $('vehicleLine').textContent = line;
 }
 
@@ -266,6 +283,7 @@ async function startSession(newTransport, label) {
   $('modulesResult').innerHTML = '';
   setConnectedUI(true);
   buildGauges();
+  resetLiveView();
   vin = await elm.readVin().catch(() => null);
   renderVehicle();
   await runStatus();
@@ -348,6 +366,9 @@ async function toggleLive() {
   const mine = new AbortController();
   liveAbort = mine;
   $('liveBtn').textContent = 'Stop live view';
+  $('gauges').hidden = false;
+  $('liveAllWrap').hidden = false;
+  $('liveIdle').hidden = true;
   fuel.reset();
   livePromise = collectLive(elm, {
     pids: livePids(), durationSec: Infinity, signal: mine.signal, onSample: updateGauge, minCycleMs: 400,
@@ -447,6 +468,12 @@ function finishTrip() {
   const saved = { ...s, pricePerLitre: price(), cost: tripCost(s.litres, price()), fuelType: settings.vehicle.fuel };
   saveTrips([saved, ...loadTrips()]);
   renderTrips();
+  $('tripHint').textContent = 'Trip saved. See the Trips tab.';
+  $('tripHint').hidden = false;
+  setTimeout(() => {
+    $('tripHint').hidden = true;
+    $('tripHint').textContent = "Keep this screen open while you drive (phones pause web apps in the background). Don't touch the phone while driving.";
+  }, 5000);
 }
 
 async function toggleTrip() {
@@ -458,9 +485,16 @@ async function toggleTrip() {
   }
 }
 
+// Before live view starts, show a one-line hint instead of empty gauges.
+function resetLiveView() {
+  $('gauges').hidden = true;
+  $('liveAllWrap').hidden = true;
+  $('liveNote').hidden = true;
+  $('liveIdle').hidden = false;
+}
+
 function renderTrips() {
   const list = loadTrips();
-  $('tripsCard').hidden = !list.length && !elm;
   const tot = tripTotals(list);
   const eco = formatEconomy(tot.l100km, settings.fuelUnit);
   $('tripsTotals').textContent = list.length
@@ -530,28 +564,37 @@ async function runStatus() {
 
 function renderStatus(a, g, history) {
   const icon = { Good: '●', Watch: '▲', 'Needs attention': '■' }[a.status];
+  // Always show the essentials and anything that needs attention; fold the rest.
+  const ESSENTIAL = ['codes', 'battery', 'engine'];
+  const attention = (r) => r.level === 'watch' || r.level === 'bad';
+  const shown = a.rows.filter((r) => ESSENTIAL.includes(r.key) || attention(r));
+  const folded = a.rows.filter((r) => !shown.includes(r));
+  const foldedNames = folded.map((r) => r.label.toLowerCase());
   const t = trends(history);
-  const days = history.length ? Math.round((Date.now() - history[0].at) / 86400000) : 0;
-  const trendHtml = mode === 'demo'
-    ? '<p class="note">Demo mode: history isn\'t saved, so trends only appear for your real car.</p>'
-    : t.length
-      ? resultList(t.map((x) => ({ level: x.level, label: 'Trend', value: '', note: x.text })))
-      : `<p class="note">No worrying trends. CarSense saves a small snapshot each time you connect${history.length ? ` (${history.length} saved over ${days} day${days === 1 ? '' : 's'})` : ''}; slow changes, like a weakening battery, show up here after a week or two.</p>`;
+  const trendHtml = t.length
+    ? `<h3 class="sub">Trends</h3>${resultList(t.map((x) => ({ level: x.level, label: 'Trend', value: '', note: x.text })))}`
+    : `<p class="note">${mode === 'demo'
+      ? 'Trends: shown for your real car (history isn\'t saved in demo mode).'
+      : `Trends: nothing worrying${history.length > 1 ? ` (${history.length} checks saved)` : '. They build up as you connect over the next week or two'}.`}</p>`;
   const codesRow = a.rows.find((r) => r.codes);
+  const details = g.parts.length ? `<details class="info"><summary>Self-test details (raw values and limits)</summary>
+      <ul class="plain small">${g.parts.flatMap((p) => p.details.map((d) => `<li>${esc(testDetailText(d))}</li>`)).join('')}</ul>
+      <p class="note">These are the engine computer's own test results, with the limits it uses itself. Outside its limits means failing. "Near the limit" is only shown when it's clear which side is the problem (a single limit, or a standard test with a known meaning) and 85% or more of the room to that limit is used. Values sitting exactly on a limit are thresholds or defaults the car reports, not measurements, so they aren't judged.</p>
+    </details>` : '';
   $('statusBody').innerHTML = `
     <div class="report-head flush">
       <span class="badge ${esc(a.status.split(' ')[0])}">${icon} ${esc(a.status)}</span>
       <div class="headline">${esc(a.headline)}</div>
     </div>
-    ${resultList(a.rows)}
-    ${g.parts.length ? `<details class="past-faults"><summary>Self-test details <span class="muted">(raw values and limits)</span></summary>
-      <ul class="plain small">${g.parts.flatMap((p) => p.details.map((d) => `<li>${esc(testDetailText(d))}</li>`)).join('')}</ul>
-      <p class="note">These are the engine computer's own test results, with the limits it uses itself. Outside its limits means failing. "Near the limit" is only shown when it's clear which side is the problem (a single limit, or a standard test with a known meaning) and 85% or more of the room to that limit is used. Values sitting exactly on a limit are thresholds or defaults the car reports, not measurements, so they aren't judged.</p>
-    </details>` : ''}
+    ${resultList(shown)}
+    ${folded.length ? `<details class="more-rows">
+      <summary><span class="lvl-inline"></span>${folded.length} more check${folded.length > 1 ? 's' : ''} OK: ${esc(foldedNames.slice(0, 3).join(', '))}${foldedNames.length > 3 ? '…' : ''}</summary>
+      ${resultList(folded)}
+      ${details}
+    </details>` : details}
     ${codesRow ? `<h3 class="sub">Codes <span class="muted">(tap for details)</span></h3>${codesRow.codes.map((c) => codeDetails(c.code, { pending: g.codes.pending.includes(c) })).join('')}` : ''}
-    <h3 class="sub">Trends</h3>
     ${trendHtml}
-    <p class="note">Checked ${new Date(g.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. For a full diagnosis, run the health check below.</p>`;
+    <p class="note">Checked ${new Date(g.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.</p>`;
 }
 
 // ---------- scan all modules ----------
@@ -1092,6 +1135,8 @@ function init() {
     renderTrips();
   });
   $('lookupForm').addEventListener('submit', lookupCode);
+  for (const v of VIEWS) $(`tab-${v}`).addEventListener('click', () => showTab(v));
+  document.querySelectorAll('.go-home').forEach((b) => b.addEventListener('click', () => showTab('home')));
   $('appVersion').textContent = VERSION;
   $('checkUpdateBtn').addEventListener('click', () => checkForUpdate({ manual: true }));
   $('updateBtn').addEventListener('click', async () => {
@@ -1129,9 +1174,6 @@ function init() {
     if ($('settings').returnValue === 'save') applySettings();
   });
 
-  if (!settings.apiKey && settings.provider === 'claude') {
-    $('connectHint').textContent += ' Tip: add an AI key in Settings for a full diagnosis; without one you get a basic offline check.';
-  }
 }
 
 init();
