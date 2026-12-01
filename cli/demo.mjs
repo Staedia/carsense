@@ -10,6 +10,7 @@
 //   node cli/demo.mjs --provider openai --base-url http://localhost:11434/v1 --model qwen2.5:7b
 //   --note "hesitates when accelerating"    add a symptom
 //   --battery                               run the battery test first (engine off, then start)
+//   --capability [--modules]                print the car capability report and exit
 //   --json                                  print the summary sent to the AI
 
 import { SimulatedElm, SCENARIOS } from '../app/js/core/simulator.js';
@@ -17,6 +18,7 @@ import { Elm327 } from '../app/js/core/elm327.js';
 import { runHealthCheck } from '../app/js/core/scan.js';
 import { analyze } from '../app/js/core/analyze.js';
 import { runBatteryTest, assessBattery } from '../app/js/core/battery.js';
+import { runCapabilityReport, capabilityText } from '../app/js/core/capability.js';
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -44,6 +46,15 @@ const elm = new Elm327(sim);
 const info = await elm.init();
 console.log(`Connected: ${info.version}, protocol ${info.protocol}, ${info.supported.length} PIDs supported`);
 console.log(`Scenario: ${SCENARIOS[scenario].label}\n`);
+
+if (args.includes('--capability')) {
+  const report = await runCapabilityReport(elm, {
+    scanModules: args.includes('--modules'), now: () => sim.now(),
+    vehicle: { make: 'MG', model: 'ZS', year: 2019, fuel: 'petrol', engineL: 1.5 }, fuelSource: 'maf',
+  });
+  console.log(capabilityText(report).split('RAW LOG')[0]);
+  process.exit(0);
+}
 
 let batteryTest;
 if (args.includes('--battery')) {

@@ -91,13 +91,13 @@ textarea { resize: vertical; }
 .prompt .btn { width: 100%; }
 .volt { font-size: 2.4rem; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; margin: 6px 0; }
 .result-list { list-style: none; padding: 0; margin: 12px 0 0; }
-.result-list li { display: grid; grid-template-columns: 14px 1fr auto; gap: 4px 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.result-list li { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 4px 10px; padding: 10px 0; border-top: 1px solid var(--line); }
 .result-list .lvl { width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; background: var(--muted); }
 .result-list .lvl.good { background: var(--good); }
 .result-list .lvl.watch { background: var(--watch); }
 .result-list .lvl.bad { background: var(--bad); }
 .result-list .r-label { font-weight: 600; }
-.result-list .r-value { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.result-list .r-value { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; max-width: 11rem; overflow-wrap: anywhere; }
 .result-list .r-note { grid-column: 2 / 4; color: var(--muted); font-size: .88rem; }
 .cyls { display: flex; gap: 6px; flex-wrap: wrap; }
 .cyl { background: var(--panel-2); border-radius: 8px; padding: 6px 10px; font-size: .85rem; text-align: center; min-width: 64px; }

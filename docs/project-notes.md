@@ -2,7 +2,7 @@
 
 A running record of what's been built, why, and what's next. Paste this into a new working session to pick up where we left off.
 
-_Last updated: 1 Dec 2026_
+_Last updated: 1 Dec 2026 (capability report)_
 
 ## The project
 
@@ -138,6 +138,21 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
   - The summary carries a pre-computed misfire verdict.
   - Small models misread data more; Claude Sonnet is the recommended model.
 - Still to check: rerun after merging (self-test count should be ~7), a trip vs the odometer, and freeze frame when a code exists.
+
+### 1 Dec 2026: car capability report
+- The owner asked whether CarSense could do more with the car (e.g. open windows) and wanted a report showing what can and can't be accessed.
+- **New "Car capability report" card** (and `node cli/demo.mjs --capability --modules`). Read-only. Lists:
+  - dongle: firmware, protocol, speed (ms per engine reading and per voltage reading)
+  - which computers answer standard OBD requests (headers on)
+  - every Mode 01 reading, with names (flags ones CarSense doesn't show yet)
+  - stored/pending/permanent code support; freeze frame contents; Mode 06 test groups; Mode 09 info (calibration ID, computer name)
+  - **optional module scan** (CAN 11-bit only): UDS TesterPresent (3E 00) to addresses 0x700–0x7F7 (request half only, skipping 0x7DF), then ReadDataByIdentifier F197 for names. Shows whether body/ABS/airbag modules are reachable or hidden behind a gateway.
+  - a plain-English summary, including "Controlling the car (windows, locks, lights): Not supported" with the reason
+  - the raw command/reply log
+- **Copy / Download** the full text to share with an AI or a developer. Only the first 11 VIN characters are included.
+- The dongle state (headers, address, timeout) is always restored, even if cancelled.
+- **Decision:** CarSense stays read-only. Controlling windows etc. needs maker-specific commands, often a security unlock, and can bypass anti-pinch protection, so it won't be added. The report only shows whether modules are reachable.
+- **Waiting for:** the owner's report from the MG ZS. Key questions it answers: dongle reading speed (affects the battery test), which other modules answer, whether there's a gateway, and the Mode 06 tests available.
 
 ## Ideas not built yet
 

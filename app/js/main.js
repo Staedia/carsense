@@ -15,6 +15,7 @@ import { misfireOutlier } from './core/rules.js';
 import { explainDtc } from './core/dtc-library.js';
 import { describeFreezeFrame } from './core/freeze-frame.js';
 import { TripRecorder, tripCost, tripTotals, tripsCsv } from './core/trip.js';
+import { runCapabilityReport, capabilityText } from './core/capability.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -56,6 +57,8 @@ let vin = null;
 let trip = null; // TripRecorder while a trip is being logged
 let tripTimer = null;
 let wakeLock = null;
+let capAbort = null;
+let capReportText = '';
 
 // ---------- gauges ----------
 // Each gauge shows one reading key (or a derived value). `pids` are what it
@@ -218,6 +221,7 @@ function setConnectedUI(connected) {
   $('disconnectBtn').hidden = !connected;
   $('liveCard').hidden = !connected;
   $('batteryCard').hidden = !connected;
+  $('capCard').hidden = !connected;
   renderTrips();
   $('checkCard').hidden = !connected;
   $('demoRow').hidden = !(connected && mode === 'demo');
@@ -383,6 +387,7 @@ async function startTrip() {
   $('tripHint').hidden = false;
   $('checkBtn').disabled = true;
   $('battBtn').disabled = true;
+  $('capBtn').disabled = true;
   keepAwake(true);
   tripTimer = setInterval(renderTripStrip, 1000);
   renderTripStrip();
@@ -421,6 +426,7 @@ function finishTrip() {
   $('tripHint').hidden = true;
   $('checkBtn').disabled = false;
   $('battBtn').disabled = false;
+  $('capBtn').disabled = false;
   const s = t.summary();
   if (s.durationSec < 10) return; // tapped by mistake
   const saved = { ...s, pricePerLitre: price(), cost: tripCost(s.litres, price()), fuelType: settings.vehicle.fuel };
@@ -466,6 +472,70 @@ function exportTrips() {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `carsense-trips-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------- capability report ----------
+async function runCapability() {
+  showError('');
+  await stopLive();
+  capAbort = new AbortController();
+  setBusy(true);
+  $('capResult').innerHTML = '';
+  $('capProgress').hidden = false;
+  $('capBar').style.width = '0%';
+  try {
+    const report = await runCapabilityReport(elm, {
+      scanModules: $('capModules').checked,
+      signal: capAbort.signal,
+      vehicle: settings.vehicle,
+      fuelSource: fuelSource(),
+      onStage: (t) => { $('capStage').textContent = t; },
+      onProgress: (p) => { $('capBar').style.width = `${Math.round(p * 100)}%`; },
+    });
+    capReportText = capabilityText(report);
+    $('capResult').innerHTML = `
+      ${resultList(report.summary)}
+      <div class="btn-row">
+        <button class="btn" type="button" id="capCopy">Copy full report</button>
+        <button class="btn" type="button" id="capSave">Download</button>
+      </div>
+      <p class="note">The full report lists every reading, test and reply. Paste it to an AI assistant or a developer to see exactly what your car can and can't do. It contains no location, and only the first 11 characters of the VIN.</p>
+      <details class="raw"><summary>Show full report</summary><pre>${esc(capReportText)}</pre></details>`;
+    $('capCopy').addEventListener('click', copyCapability);
+    $('capSave').addEventListener('click', () => downloadText(capReportText, `carsense-capability-${new Date().toISOString().slice(0, 10)}.txt`));
+  } catch (e) {
+    if (e.name !== 'AbortError') showError(`Capability report failed: ${e.message}`);
+  } finally {
+    capAbort = null;
+    $('capProgress').hidden = true;
+    setBusy(false);
+  }
+}
+
+async function copyCapability() {
+  try {
+    await navigator.clipboard.writeText(capReportText);
+    $('capCopy').textContent = 'Copied ✓';
+  } catch {
+    // Clipboard blocked: fall back to selecting the text for a manual copy.
+    const pre = $('capResult').querySelector('pre');
+    pre.closest('details').open = true;
+    const range = document.createRange();
+    range.selectNodeContents(pre);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    $('capCopy').textContent = 'Selected: tap Copy';
+  }
+}
+
+function downloadText(text, filename, type = 'text/plain') {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = filename;
   document.body.append(a);
   a.click();
   a.remove();
@@ -546,7 +616,7 @@ async function runCheck() {
 }
 
 function setBusy(busy) {
-  for (const id of ['checkBtn', 'liveBtn', 'battBtn']) $(id).disabled = busy;
+  for (const id of ['checkBtn', 'liveBtn', 'battBtn', 'capBtn', 'tripBtn']) $(id).disabled = busy;
 }
 
 // ---------- battery test ----------
@@ -806,6 +876,8 @@ function init() {
     renderTrips();
   });
   $('lookupForm').addEventListener('submit', lookupCode);
+  $('capBtn').addEventListener('click', runCapability);
+  $('capCancel').addEventListener('click', () => capAbort?.abort());
   $('aboutBtn').addEventListener('click', () => $('about').showModal());
   $('wipeData').addEventListener('click', () => {
     if (!confirm('Delete your settings, API key and saved trips from this device? This cannot be undone.')) return;
