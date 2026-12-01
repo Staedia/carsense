@@ -325,3 +325,10 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
 
 - Generic OBD-II only: engine and emissions. No ABS, airbag, body or MG-specific modules.
 - A web app can't run in the background, so trips and monitoring need the screen on.
+
+### 1 Dec 2026: outdated docs and labels (version bump)
+- README: code count 415, 89 tests, twelve demo cars, Mode 06 described as self-test results, file list adds selftests/glance/history/modules/capability.
+- README Limits rewritten: manufacturer codes are read and labelled, not explained; not every system is reachable (security gateway, separate networks such as Ford's MS-CAN, airbag modules in workshop mode only).
+- Roadmap: health history is done (charts remain); added the "Your car" summary.
+- `describeDtc` now uses the library's wording for codes it can't explain ("Manufacturer-specific engine / gearbox code"), so the health check, AI summary and Car status agree.
+- App intro: "a check of all your car's systems"; package.json description updated.
