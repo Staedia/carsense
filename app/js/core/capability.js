@@ -11,7 +11,8 @@
 // unlocked or switched on.
 
 import { PIDS, decodeSupportedBitmap, hex2, vinModelYear } from './pids.js';
-import { cleanLines, findError, parseResponses } from './elm327.js';
+import { cleanLines, findError, parseResponses, parseHeaderedResponses } from './elm327.js';
+import { decodeDtc } from './dtc.js';
 
 // Names for standard Mode 01 PIDs CarSense doesn't decode yet.
 const PID_NAMES = {
@@ -122,6 +123,17 @@ async function run(elm, {
     return lines;
   };
   const r = { generatedAt: new Date().toISOString(), vehicle, dongle: {}, car: {}, modules: null, log };
+  const is29 = ['7', '9'].includes(String(elm.protocol));
+  const nameOf = (id) => ({ '7E8': 'engine', '7E9': 'gearbox' }[id] || id || 'computer');
+  // Every computer's reply, labelled, so interleaved multi-frame replies
+  // from the engine and gearbox can't get mixed up.
+  const sendAll = async (cmd, timeout = 5000) => {
+    if (!elm.isCan) return parseResponses(await send(cmd, timeout)).map((bytes) => ({ id: null, bytes }));
+    await send('ATH1');
+    const lines = await send(cmd, timeout);
+    await send('ATH0');
+    return findError(lines) ? [] : parseHeaderedResponses(lines, is29);
+  };
 
   // ---- Dongle ----
   onStage('Asking the dongle about itself');
@@ -181,20 +193,28 @@ async function run(elm, {
   onStage('Checking trouble code support');
   const codeModes = {};
   for (const [mode, label] of [['03', 'stored'], ['07', 'pending'], ['0A', 'permanent']]) {
-    const lines = await send(mode, 5000);
-    const err = findError(lines);
-    const ok = parseResponses(lines).some((b) => b[0] === parseInt(mode, 16) + 0x40);
-    codeModes[label] = ok ? 'supported' : err === 'NO DATA' ? 'no reply (may be unsupported or simply empty)' : 'not supported';
+    const replies = (await sendAll(mode)).filter((x) => x.bytes[0] === parseInt(mode, 16) + 0x40);
+    codeModes[label] = replies.length
+      ? `supported by ${replies.map((x) => nameOf(x.id)).join(' and ')}`
+      : 'no reply (not supported, or nothing to report)';
   }
   r.car.codes = codeModes;
 
   // ---- Mode 02 freeze frame ----
   onStage('Checking freeze frame support');
-  const ff = await send('020000');
-  const ffMap = parseResponses(ff).find((b) => b[0] === 0x42 && b[1] === 0x00);
-  r.car.freezeFrame = ffMap
-    ? decodeSupportedBitmap(0x00, ffMap.slice(ffMap.length >= 7 ? 3 : 2)).filter((x) => x % 0x20 !== 0).map((x) => pidName(x))
+  const ffMaps = (await sendAll('020000')).filter((x) => x.bytes[0] === 0x42 && x.bytes[1] === 0x00);
+  const ffStored = (await sendAll('020200'))
+    .filter((x) => x.bytes[0] === 0x42 && x.bytes[1] === 0x02)
+    .map((x) => ({ id: x.id, d: x.bytes.slice(x.bytes.length >= 5 ? 3 : 2) }))
+    .filter((x) => x.d.length >= 2 && (x.d[0] || x.d[1]));
+  r.car.freezeFrame = ffMaps.length
+    ? ffMaps.map((x) => ({
+      computer: nameOf(x.id),
+      // PID 02 is "which code triggered it", not a value.
+      values: decodeSupportedBitmap(0x00, x.bytes.slice(x.bytes.length >= 7 ? 3 : 2)).filter((p) => p % 0x20 !== 0 && p !== 0x02).map(pidName),
+    }))
     : null;
+  r.car.freezeFrameStored = ffStored.map((x) => ({ computer: nameOf(x.id), code: decodeDtc(x.d[0], x.d[1]) }));
   onProgress(0.4);
 
   // ---- Mode 06: the car's own test results ----
@@ -215,21 +235,25 @@ async function run(elm, {
 
   // ---- Mode 09: vehicle information ----
   onStage('Reading vehicle information');
-  const infoLines = await send('0900');
-  const infoMap = parseResponses(infoLines).find((b) => b[0] === 0x49 && b[1] === 0x00);
-  const infos = infoMap ? decodeSupportedBitmap(0x00, infoMap.slice(infoMap.length >= 7 ? 3 : 2)).filter((x) => x % 0x20 !== 0) : [];
+  const infoSet = new Set();
+  for (const x of (await sendAll('0900')).filter((m) => m.bytes[0] === 0x49 && m.bytes[1] === 0x00)) {
+    decodeSupportedBitmap(0x00, x.bytes.slice(x.bytes.length >= 7 ? 3 : 2)).filter((p) => p % 0x20 !== 0).forEach((p) => infoSet.add(p));
+  }
+  const infos = [...infoSet].sort((a, b) => a - b);
   r.car.mode09 = infos.map((x) => ({ info: hex2(x), name: INFO_NAMES[x] || `Info ${hex2(x)}` }));
   const vin = await elm.readVin().catch(() => null);
   r.car.vinPrefix = vin ? vin.slice(0, 11) : null; // no serial number in shared reports
   r.car.modelYearFromVin = vin ? vinModelYear(vin) : null;
+  // One value per computer, e.g. engine and gearbox each have a name.
   const readAscii = async (info) => {
-    if (!infos.includes(info)) return null;
-    const lines = await send(`09${hex2(info)}`, 5000);
-    const msg = parseResponses(lines).find((b) => b[0] === 0x49 && b[1] === info);
-    return msg ? ascii(msg.slice(3)) || null : null;
+    if (!infos.includes(info)) return [];
+    return (await sendAll(`09${hex2(info)}`))
+      .filter((m) => m.bytes[0] === 0x49 && m.bytes[1] === info)
+      .map((m) => ({ computer: nameOf(m.id), value: ascii(m.bytes.slice(3)) }))
+      .filter((m) => m.value);
   };
-  r.car.calibrationId = await readAscii(0x04);
-  r.car.computerName = await readAscii(0x0a);
+  r.car.calibrationIds = await readAscii(0x04);
+  r.car.computerNames = await readAscii(0x0a);
   onProgress(0.65);
 
   // ---- Other modules (optional) ----
@@ -262,18 +286,28 @@ async function run(elm, {
       // Ask each module its name (headers off so multi-frame replies are reassembled).
       await send('ATH0');
       await send('ATST32');
+      // Standard identification records, most descriptive first. Many
+      // modules only answer some of them in their default (read-only) session.
+      const IDS = [[0x97, 'name'], [0x87, 'part number'], [0x8a, 'supplier'], [0x91, 'hardware number'], [0x95, 'software version']];
       for (const m of found) {
         await send(`ATSH${m.requestId.toString(16).toUpperCase()}`);
-        const lines = await send('22F197', 3000);
-        const msg = parseResponses(lines).find((b) => b[0] === 0x62 && b[1] === 0xf1 && b[2] === 0x97);
-        if (msg) m.reportedName = ascii(msg.slice(3)) || null;
+        m.ids = {};
+        for (const [did, label] of IDS) {
+          const lines = await send(`22F1${hex2(did)}`, 3000);
+          const msg = parseResponses(lines).find((b) => b[0] === 0x62 && b[1] === 0xf1 && b[2] === did);
+          const text = msg ? ascii(msg.slice(3)) : '';
+          if (text) m.ids[label] = text;
+          if (m.ids.name || Object.keys(m.ids).length >= 2) break;
+        }
       }
       await send('ATSH7DF'); // back to the standard OBD address
       r.modules = {
         checked: true,
         addressesTried: ids.length,
         found: found.map((m) => ({
-          address: m.requestId.toString(16).toUpperCase(), replyAddress: m.replyId, name: m.reportedName || m.name || 'Unknown module',
+          address: m.requestId.toString(16).toUpperCase(), replyAddress: m.replyId,
+          name: m.ids.name || m.name || 'Unknown module',
+          ids: m.ids,
         })),
       };
     }
@@ -294,13 +328,23 @@ function summarize(r, { fuelSource }) {
   const speed = r.dongle.msPerVoltage;
   add('good', 'Battery voltage', r.car.batteryFromCar ? 'From the car and the dongle' : 'From the dongle',
     speed ? `About ${Math.round(1000 / speed)} voltage readings a second${speed > 80 ? ': too slow to catch the very lowest point when starting, so the battery test uses the typical starting voltage' : ''}.` : '');
-  add(r.car.codes.stored === 'supported' ? 'good' : 'watch', 'Trouble codes', ['stored', 'pending', 'permanent'].filter((k) => r.car.codes[k] === 'supported').join(', ') || 'none confirmed',
-    r.car.codes.permanent === 'supported' ? 'Permanent codes survive a code clear until the car proves the fault is fixed.' : 'Codes the car returned nothing for may just be empty.');
-  add(r.car.freezeFrame ? 'good' : 'watch', 'Freeze frame', r.car.freezeFrame ? `${r.car.freezeFrame.length} values` : 'None stored right now', r.car.freezeFrame ? 'The snapshot saved when a code was set.' : 'Normal when there are no codes.');
+  const codeKinds = ['stored', 'pending', 'permanent'].filter((k) => r.car.codes[k].startsWith('supported'));
+  add(codeKinds.includes('stored') ? 'good' : 'watch', 'Trouble codes', codeKinds.join(', ') || 'none confirmed',
+    codeKinds.includes('permanent')
+      ? 'Permanent codes survive a code clear until the car proves the fault is fixed.'
+      : 'No permanent codes (Mode 0A): common outside the US.');
+  const ffMain = r.car.freezeFrame && [...r.car.freezeFrame].sort((a, b) => b.values.length - a.values.length)[0];
+  const stored = r.car.freezeFrameStored || [];
+  add(ffMain ? 'good' : 'watch', 'Freeze frame',
+    ffMain ? `${ffMain.values.length} values (${ffMain.computer})` : 'Not supported',
+    stored.length
+      ? `A snapshot is stored for ${stored.map((x) => `${x.code} (${x.computer})`).join(', ')}.`
+      : 'Nothing stored right now, which is normal when there are no codes.');
   const misfire = r.car.mode06?.some((m) => m.name.startsWith('Misfire counter, cylinder'));
   add(r.car.mode06?.length ? 'good' : 'watch', "Car's own test results (Mode 06)", r.car.mode06 ? `${r.car.mode06.length} tests` : 'Not available',
     misfire ? 'Includes per-cylinder misfire counters.' : 'No per-cylinder misfire counters.');
-  add(r.car.vinPrefix ? 'good' : 'watch', 'Vehicle info', [r.car.vinPrefix && 'VIN', r.car.calibrationId && 'software version', r.car.computerName && 'computer name'].filter(Boolean).join(', ') || 'Not available', '');
+  add(r.car.vinPrefix ? 'good' : 'watch', 'Vehicle info', [r.car.vinPrefix && 'VIN', r.car.calibrationIds.length && 'software versions', r.car.computerNames.length && 'computer names'].filter(Boolean).join(', ') || 'Not available',
+    r.car.computerNames.map((n) => `${n.computer}: ${n.value}`).join('; '));
   if (!r.modules) {
     add('unknown', 'Other modules (body, ABS, airbags...)', 'Not checked', 'Tick "Also look for other modules" to find out whether they can be reached through the OBD port.');
   } else if (!r.modules.checked) {
@@ -346,15 +390,20 @@ export function capabilityText(r) {
   L.push('TROUBLE CODES');
   for (const [k, val] of Object.entries(r.car.codes)) L.push(`- ${k}: ${val}`);
   L.push('');
-  L.push(`FREEZE FRAME (MODE 02): ${r.car.freezeFrame ? r.car.freezeFrame.join(', ') : 'none stored'}`);
+  L.push('FREEZE FRAME (MODE 02)');
+  if (!r.car.freezeFrame) L.push('- not supported');
+  for (const f of r.car.freezeFrame || []) L.push(`- ${f.computer} can save: ${f.values.join(', ') || '(nothing)'}`);
+  L.push(r.car.freezeFrameStored.length
+    ? `- stored now: ${r.car.freezeFrameStored.map((x) => `${x.code} (${x.computer})`).join(', ')}`
+    : '- stored now: nothing');
   L.push('');
   L.push(`CAR'S TEST RESULTS (MODE 06): ${r.car.mode06 ? `${r.car.mode06.length} tests` : 'not available'}`);
   for (const m of r.car.mode06 || []) L.push(`- ${m.mid} ${m.name}`);
   L.push('');
   L.push('VEHICLE INFO (MODE 09)');
   for (const i of r.car.mode09) L.push(`- ${i.info} ${i.name}`);
-  if (r.car.calibrationId) L.push(`- Calibration ID: ${r.car.calibrationId}`);
-  if (r.car.computerName) L.push(`- Computer name: ${r.car.computerName}`);
+  for (const c of r.car.calibrationIds) L.push(`- Calibration ID (${c.computer}): ${c.value}`);
+  for (const c of r.car.computerNames) L.push(`- Computer name (${c.computer}): ${c.value}`);
   L.push('');
   L.push('OTHER MODULES');
   if (!r.modules) L.push('- not checked');
@@ -362,7 +411,10 @@ export function capabilityText(r) {
   else {
     L.push(`- tried ${r.modules.addressesTried} diagnostic addresses with read-only "are you there?" requests`);
     if (!r.modules.found.length) L.push('- none answered');
-    for (const m of r.modules.found) L.push(`- ${m.address} (replies from ${m.replyAddress}): ${m.name}`);
+    for (const m of r.modules.found) {
+      const extra = Object.entries(m.ids || {}).filter(([k]) => k !== 'name').map(([k, v]) => `${k} ${v}`).join(', ');
+      L.push(`- ${m.address} (replies from ${m.replyAddress}): ${m.name}${extra ? ` [${extra}]` : ''}`);
+    }
   }
   L.push('');
   L.push('RAW LOG (command -> reply, time)');

@@ -27,12 +27,22 @@ test('report lists computers, readings, codes, tests and vehicle info', async ()
   assert.deepEqual(r.car.obdComputers.map((c) => c.replyId).sort(), ['7E8', '7E9']);
   assert.ok(r.car.mode01.length >= 20);
   assert.ok(r.car.mode01.some((p) => p.pid === '42' && p.decoded));
-  assert.equal(r.car.codes.permanent, 'supported');
-  assert.equal(r.car.freezeFrame, null);
+  assert.match(r.car.codes.stored, /supported by (gearbox and engine|engine and gearbox)/);
+  assert.match(r.car.codes.permanent, /^supported/);
+  // Freeze frame: listed per computer (the gearbox answers first, like the real MG),
+  // and nothing is stored on a healthy car.
+  assert.deepEqual(r.car.freezeFrame.map((f) => f.computer).sort(), ['engine', 'gearbox']);
+  assert.ok(!r.car.freezeFrame.some((f) => f.values.includes('PID 02')));
+  assert.deepEqual(r.car.freezeFrameStored, []);
   assert.ok(r.car.mode06.some((m) => m.name === 'Misfire counter, cylinder 4'));
   assert.ok(r.car.mode06.some((m) => m.name === 'Catalyst test (bank 1)'));
-  assert.equal(r.car.calibrationId, 'SIMCAL-ZS15-0001');
-  assert.equal(r.car.computerName, 'ECM-EngineControl');
+  // Engine and gearbox replies interleave; each must come out whole (the MG bug).
+  assert.deepEqual(r.car.calibrationIds, [
+    { computer: 'engine', value: 'SIMCAL-ZS15-0001' }, { computer: 'gearbox', value: 'SIMTCM-CAL-0002' },
+  ]);
+  assert.deepEqual(r.car.computerNames, [
+    { computer: 'engine', value: 'ECM-EngineControl' }, { computer: 'gearbox', value: 'TCM-TransmisCtrl' },
+  ]);
   assert.equal(r.car.vinPrefix, 'LSJA24000KS');
   assert.equal(r.modules, null); // not asked for
   const text = capabilityText(r);
@@ -44,7 +54,11 @@ test('report lists computers, readings, codes, tests and vehicle info', async ()
 test('module scan finds body modules, or reports a gateway', async () => {
   const open = await report({}, { scanModules: true });
   const names = open.r.modules.found.map((m) => m.name);
-  assert.ok(names.includes('BODY CONTROL') && names.includes('ABS') && names.includes('AIRBAG'), names.join());
+  assert.ok(names.includes('ABS') && names.includes('AIRBAG') && names.includes('1.5VCT'), names.join());
+  // A module that won't give its name still identifies itself by part number
+  const bcm = open.r.modules.found.find((m) => m.address === '740');
+  assert.equal(bcm.ids['part number'], '10471234');
+  assert.match(capabilityText(open.r), /740 \(replies from 748\): Unknown module \[part number 10471234, supplier SIMBCM\]/);
   assert.match(open.r.summary.find((s) => s.label.startsWith('Other modules')).value, /answered/);
 
   const gated = await report({ gateway: true }, { scanModules: true });
@@ -76,7 +90,28 @@ test('report only sends read requests', async () => {
   const { r } = await report({}, { scanModules: true });
   const cmds = r.log.map((e) => e.cmd);
   // Anything not AT is a read: Mode 01/02/03/06/07/09/0A, UDS TesterPresent (3E) or ReadDataByIdentifier (22).
-  const writes = cmds.filter((c) => !c.startsWith('AT') && !/^(01|02|03|06|07|09|0A|3E00|22F197)/.test(c));
+  const writes = cmds.filter((c) => !c.startsWith('AT') && !/^(01|02|03|06|07|09|0A|3E00|22F1[0-9A-F]{2})$|^0[12679][0-9A-F]{2,4}$/.test(c));
   assert.deepEqual(writes, []);
   assert.ok(!cmds.includes('04'), 'never clears codes');
+});
+
+test('freeze frame with a gearbox answering first: the engine frame is still found', async () => {
+  const sim = new SimulatedElm({ scenario: 'misfire', virtualTime: true, gearboxEcu: true });
+  const elm = new Elm327(sim);
+  await elm.init();
+  const ff = await elm.readFreezeFrame();
+  assert.equal(ff.code, 'P0302');
+  assert.equal(ff.source, '7E8');
+  assert.equal(ff.values.rpm, 2210, 'values come from the engine, not the gearbox\'s zeros');
+  const r = await runCapabilityReport(elm, { now: () => sim.now() });
+  assert.deepEqual(r.car.freezeFrameStored, [{ computer: 'engine', code: 'P0302' }]);
+});
+
+test('trouble codes from engine and gearbox, both multi-frame, are not mixed up', async () => {
+  const sim = new SimulatedElm({ virtualTime: true, gearboxEcu: true, gearboxCodes: ['P0700', 'P0715', 'P0730', 'P0741'] });
+  sim.scenario = { ...sim.scenario, stored: ['P0171', 'P0302', 'P0420', 'P0562'] };
+  const elm = new Elm327(sim);
+  await elm.init();
+  const codes = (await elm.readDtcs('03')).sort();
+  assert.deepEqual(codes, ['P0171', 'P0302', 'P0420', 'P0562', 'P0700', 'P0715', 'P0730', 'P0741']);
 });

@@ -30,12 +30,14 @@ const SIM_VIN = 'LSJA24000KS000001';
 
 // Other computers on the bus (request address -> reply address, name).
 // With gateway: true, only the engine (and gearbox) answer, like many newer cars.
+// Like the real MG ZS, most modules decline the "name" request (F197) and
+// only give a part number (F187) or supplier (F18A).
 const SIM_MODULES = {
-  0x7e0: { reply: '7E8', name: 'ENGINE CONTROL' },
-  0x720: { reply: '728', name: 'INSTRUMENT CLUSTER' },
-  0x726: { reply: '72E', name: 'ABS' },
-  0x740: { reply: '748', name: 'BODY CONTROL' },
-  0x752: { reply: '75A', name: 'AIRBAG' },
+  0x7e0: { reply: '7E8', ids: { 0x97: '1.5VCT' } },
+  0x720: { reply: '728', ids: { 0x87: '10318220', 0x8a: 'SIMCLUSTER' } },
+  0x726: { reply: '72E', ids: { 0x97: 'ABS' } },
+  0x740: { reply: '748', ids: { 0x87: '10471234', 0x8a: 'SIMBCM' } },
+  0x752: { reply: '75A', ids: { 0x97: 'AIRBAG' } },
 };
 // Mode 06 test groups the fake engine computer reports (misfire ones are added per cylinder).
 const SIM_MIDS = [0x01, 0x02, 0x21, 0x3b, 0x3d, 0x41, 0x42, 0x81];
@@ -199,9 +201,10 @@ export class SimulatedElm {
   constructor({
     scenario = 'healthy', latencyMs = 0, virtualTime = false, virtualStepSec = 0.07,
     ignitionOn = true, ignoreSpacesOff = false, seed = 7, supported = DEFAULT_SUPPORTED,
-    engineRunning = true, gearboxEcu = false, gateway = false,
+    engineRunning = true, gearboxEcu = false, gateway = false, gearboxCodes = [],
   } = {}) {
     this.gearboxEcu = gearboxEcu;
+    this.gearboxCodes = gearboxCodes;
     this.gateway = gateway;
     if (!SCENARIOS[scenario]) throw new Error(`Unknown scenario: ${scenario}`);
     this.scenario = { ...BASE_EXTRAS, ...SCENARIOS[scenario] };
@@ -285,7 +288,7 @@ export class SimulatedElm {
 
   _modules() {
     const m = { ...SIM_MODULES };
-    if (this.gearboxEcu) m[0x7e1] = { reply: '7E9', name: 'GEARBOX CONTROL' };
+    if (this.gearboxEcu) m[0x7e1] = { reply: '7E9', ids: { 0x87: '10012345' } };
     if (this.gateway) {
       for (const id of Object.keys(m).map(Number)) if (id !== 0x7e0 && id !== 0x7e1) delete m[id];
     }
@@ -293,23 +296,52 @@ export class SimulatedElm {
   }
 
   _dtcResponse(modeByte, codes) {
-    return this._message([modeByte, codes.length, ...codes.flatMap(encodeDtc)]);
+    const msg = (list) => [modeByte, list.length, ...list.flatMap(encodeDtc)];
+    if (!this.gearboxEcu) return this._message(msg(codes));
+    // The gearbox answers too, first, with its own (usually empty) list.
+    return this._lines([{ id: '7E9', payload: msg(this.gearboxCodes) }, { id: '7E8', payload: msg(codes) }]);
   }
 
   // One CAN message, split into ISO-TP frames if it doesn't fit in one.
-  _message(payload) {
-    if (payload.length <= 7) return [this._fmt(payload)];
-    // ISO-TP multi-frame, as an ELM327 prints it with headers off.
-    const lines = [payload.length.toString(16).toUpperCase().padStart(3, '0')];
-    let idx = 0;
-    lines.push(`${idx}: ${this._fmt(payload.slice(0, 6))}`);
-    for (let i = 6; i < payload.length; i += 7) {
-      idx = (idx + 1) % 16;
-      const chunk = payload.slice(i, i + 7);
-      while (chunk.length < 7) chunk.push(0);
-      lines.push(`${idx.toString(16).toUpperCase()}: ${this._fmt(chunk)}`);
+  // One computer's reply as printed lines. With headers off (ATH0) the ELM
+  // prints multi-frame replies as "013" then "0: ...", "1: ..."; with
+  // headers on (ATH1) every frame carries the sender's CAN ID and PCI byte.
+  _message(payload, id = '7E8') {
+    return this._lines([{ id, payload }]);
+  }
+
+  // Replies from several computers at once. Their frames interleave on the
+  // bus the way a real car's do (seen on a 2019 MG ZS).
+  _lines(msgs) {
+    const sep = this.spaces || this.ignoreSpacesOff ? ' ' : '';
+    const perMsg = msgs.map(({ id, payload }) => {
+      if (payload.length <= 7) {
+        return [this.headers ? `${id}${sep}${this._fmt([payload.length, ...payload])}` : this._fmt(payload)];
+      }
+      const len = payload.length;
+      const frames = [[0x10 | (len >> 8), len & 0xff, ...payload.slice(0, 6)]];
+      for (let i = 6, n = 1; i < len; i += 7, n++) {
+        const chunk = payload.slice(i, i + 7);
+        while (chunk.length < 7) chunk.push(0);
+        frames.push([0x20 | (n % 16), ...chunk]);
+      }
+      if (this.headers) return frames.map((f) => `${id}${sep}${this._fmt(f)}`);
+      const lines = [len.toString(16).toUpperCase().padStart(3, '0')];
+      frames.forEach((f, i) => lines.push(`${(i % 16).toString(16).toUpperCase()}: ${this._fmt(i === 0 ? f.slice(2) : f.slice(1))}`));
+      return lines;
+    });
+    if (perMsg.length === 1) return perMsg[0];
+    // Interleave: each first frame, then the rest alternating unevenly.
+    const out = [];
+    const heads = this.headers ? 1 : 2; // header line(s) before the first data frame
+    perMsg.forEach((m) => out.push(...m.splice(0, heads)));
+    let turn = 0;
+    while (perMsg.some((m) => m.length)) {
+      const m = perMsg[turn % perMsg.length];
+      out.push(...m.splice(0, turn % 2 === 0 ? 2 : 1));
+      turn++;
     }
-    return lines;
+    return out;
   }
 
   _respond(cmd) {
@@ -328,7 +360,12 @@ export class SimulatedElm {
       const mod = this._modules()[this.header];
       if (!mod) return [...out, 'NO DATA'];
       if (c === '3E00') return [...out, this._frame(mod.reply, [0x7e, 0x00])];
-      if (c === '22F197') return [...out, ...this._message([0x62, 0xf1, 0x97, ...[...mod.name].map((ch) => ch.charCodeAt(0))])];
+      if (/^22F1[0-9A-F]{2}$/.test(c)) {
+        const did = parseInt(c.slice(4), 16);
+        const val = mod.ids[did];
+        if (!val) return [...out, this._frame(mod.reply, [0x7f, 0x22, 0x31])]; // request out of range
+        return [...out, ...this._message([0x62, 0xf1, did, ...[...val].map((ch) => ch.charCodeAt(0))], mod.reply)];
+      }
       if (this.header !== 0x7e0) return [...out, this._frame(mod.reply, [0x7f, parseInt(c.slice(0, 2), 16) || 0, 0x11])];
     }
 
@@ -348,13 +385,13 @@ export class SimulatedElm {
           milOn: this.scenario.milOn, dtcCount: this.scenario.stored.length, incomplete: this.scenario.incomplete,
         };
         // A gearbox computer reports only its own components monitor.
-        if (this.gearboxEcu) out.push(this._fmt([0x41, 0x01, 0x00, 0x04, 0x00, 0x00]));
-        out.push(this._fmt([0x41, 0x01, ...encodeMonitorStatus(status)]));
+        if (this.gearboxEcu) out.push(this._frame('7E9', [0x41, 0x01, 0x00, 0x04, 0x00, 0x00]));
+        out.push(this._frame('7E8', [0x41, 0x01, ...encodeMonitorStatus(status)]));
         return out;
       }
       const def = PIDS[pid];
       if (!def || !this.supported.includes(pid)) return [...out, 'NO DATA'];
-      out.push(this._fmt([0x41, pid, ...def.encode(this._value(def.key))]));
+      out.push(this._frame('7E8', [0x41, pid, ...def.encode(this._value(def.key))]));
       return out;
     }
     if (mode === '03') return [...out, ...this._dtcResponse(0x43, this.scenario.stored)];
@@ -366,13 +403,18 @@ export class SimulatedElm {
     if (mode === '02' && c.length === 6) {
       const pid = parseInt(c.slice(2, 4), 16);
       const ff = this.scenario.freezeFrame;
-      if (pid === 0x02) return [...out, this._fmt([0x42, 0x02, 0x00, ...(ff ? encodeDtc(ff.code) : [0, 0])])];
-      if (!ff) return [...out, 'NO DATA'];
-      const saved = Object.entries(PIDS).filter(([, d]) => d.key in ff.values).map(([p]) => Number(p));
-      if (pid === 0x00) return [...out, this._fmt([0x42, 0x00, 0x00, ...encodeSupportedBitmap(0x00, [0x02, ...saved])])];
+      // Like the real MG: the gearbox answers first with its own (empty) frame.
+      if (this.gearboxEcu) {
+        if (pid === 0x02) out.push(this._frame('7E9', [0x42, 0x02, 0x00, 0x00, 0x00]));
+        if (pid === 0x00) out.push(this._frame('7E9', [0x42, 0x00, 0x00, ...encodeSupportedBitmap(0x00, [0x02, 0x05, 0x0c, 0x0d, 0x20])]));
+        if ([0x05, 0x0c, 0x0d].includes(pid)) out.push(this._frame('7E9', [0x42, pid, 0x00, 0x00, 0x00]));
+      }
+      if (pid === 0x02) return [...out, this._frame('7E8', [0x42, 0x02, 0x00, ...(ff ? encodeDtc(ff.code) : [0, 0])])];
+      const saved = Object.entries(PIDS).filter(([, d]) => ff && d.key in ff.values).map(([p]) => Number(p));
+      if (pid === 0x00) return [...out, this._frame('7E8', [0x42, 0x00, 0x00, ...encodeSupportedBitmap(0x00, [0x02, ...saved])])];
       const def = PIDS[pid];
-      if (!def || !(def.key in ff.values)) return [...out, 'NO DATA'];
-      return [...out, this._fmt([0x42, pid, 0x00, ...def.encode(ff.values[def.key])])];
+      if (!ff || !def || !(def.key in ff.values)) return out.length ? out : ['NO DATA'];
+      return [...out, this._frame('7E8', [0x42, pid, 0x00, ...def.encode(ff.values[def.key])])];
     }
     if (mode === '06' && c.length === 4 && parseInt(c.slice(2), 16) % 0x20 === 0) {
       // "Which test groups do you support?" in ranges of 32, each pointing to the next.
@@ -382,7 +424,7 @@ export class SimulatedElm {
       const list = all.filter((m) => m > base && m <= base + 0x20);
       if (all.some((m) => m > base + 0x20)) list.push(base + 0x20);
       if (!list.length && base) return [...out, 'NO DATA'];
-      return [...out, this._fmt([0x46, base, ...encodeSupportedBitmap(base, list)])];
+      return [...out, this._frame('7E8', [0x46, base, ...encodeSupportedBitmap(base, list)])];
     }
     if (mode === '06' && c.length === 4) {
       const mid = parseInt(c.slice(2), 16);
@@ -393,13 +435,21 @@ export class SimulatedElm {
       return [...out, ...this._message([0x46, ...rec(0x0b, avg10[i]), ...rec(0x0c, recent[i])])];
     }
     if (mode === '0A' || c === '0A') return [...out, ...this._dtcResponse(0x4a, this.scenario.permanent || [])];
-    if (c === '0900') return [...out, this._fmt([0x49, 0x00, ...encodeSupportedBitmap(0x00, [0x02, 0x04, 0x0a])])];
-    if (c === '0904') return [...out, ...this._message([0x49, 0x04, 0x01, ...[...'SIMCAL-ZS15-0001'].map((ch) => ch.charCodeAt(0))])];
-    if (c === '090A') {
-      const name = [...'ECM-EngineControl'].map((ch) => ch.charCodeAt(0));
-      while (name.length < 20) name.push(0);
-      return [...out, ...this._message([0x49, 0x0a, 0x01, ...name])];
+    const text = (str, size) => {
+      const b = [...str].map((ch) => ch.charCodeAt(0));
+      while (b.length < size) b.push(0);
+      return b;
+    };
+    // Mode 09 info. With a gearbox, both computers answer and their
+    // multi-frame replies interleave, exactly as on the real MG ZS.
+    const both = (engine, gearbox) => (this.gearboxEcu
+      ? this._lines([{ id: '7E8', payload: engine }, { id: '7E9', payload: gearbox }])
+      : this._message(engine));
+    if (c === '0900') {
+      return [...out, ...both([0x49, 0x00, ...encodeSupportedBitmap(0x00, [0x02, 0x04, 0x0a])], [0x49, 0x00, ...encodeSupportedBitmap(0x00, [0x04, 0x0a])])];
     }
+    if (c === '0904') return [...out, ...both([0x49, 0x04, 0x01, ...text('SIMCAL-ZS15-0001', 16)], [0x49, 0x04, 0x01, ...text('SIMTCM-CAL-0002', 16)])];
+    if (c === '090A') return [...out, ...both([0x49, 0x0a, 0x01, ...text('ECM-EngineControl', 20)], [0x49, 0x0a, 0x01, ...text('TCM-TransmisCtrl', 20)])];
     if (c === '0902') {
       return [...out, ...this._message([0x49, 0x02, 0x01, ...[...SIM_VIN].map((ch) => ch.charCodeAt(0))])];
     }
