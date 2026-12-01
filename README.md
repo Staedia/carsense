@@ -30,6 +30,7 @@ It's a web app: no app store, no install, no account. It talks straight to the d
 - **Trip log:** distance, time, idling, fuel used, economy and cost per drive. Saved on your phone and exportable as CSV.
 - **Car's self-tests:** which emissions self-tests have finished. It flags codes that were cleared recently, which is handy when buying a used car.
 - **Misfire counter:** the engine computer's own per-cylinder counts, which can catch a misfire before a code is set.
+- **Car capability report:** finds out everything your car and dongle can share: every supported reading, code type, self-test and vehicle-info item, how fast the dongle answers, which computers reply, and (optionally) whether body, ABS or airbag modules are reachable through the OBD port. Read-only. Copy or download it to share with an AI assistant, a developer or a forum.
 - **Offline health check:** a transparent rules engine produces a full report (status, likely causes, checks, safe to drive) from all of the above.
 
 **Optional AI diagnosis (bring your own key)**
@@ -81,12 +82,13 @@ OBD-II port ──► BLE dongle ──Bluetooth──► phone web app ──�
 Needs Node.js 18+. There's nothing to install.
 
 ```bash
-npm test                                         # 48 tests
+npm test                                         # 57 tests
 npm run serve                                    # app at http://localhost:8080 (Bluetooth works on localhost)
 node cli/demo.mjs --list                         # list simulated cars
 node cli/demo.mjs --scenario misfire             # full health check in the terminal
 node cli/demo.mjs --scenario battery --battery   # with the battery test first
 node cli/demo.mjs --scenario lean --json         # also print the summary sent to the AI
+node cli/demo.mjs --capability --modules         # car capability report
 ```
 
 With Claude: `ANTHROPIC_API_KEY=sk-ant-... node cli/demo.mjs --scenario lean` (PowerShell: `$env:ANTHROPIC_API_KEY="sk-ant-..."; node cli/demo.mjs --scenario lean`).
