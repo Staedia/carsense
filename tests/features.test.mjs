@@ -255,3 +255,23 @@ test('battery assessment: a healthy battery is not flagged for the brief starter
   // A sustained low cranking voltage is still flagged
   assert.equal(assessBattery({ resting: 12.5, crankTypical: 8.7, charging: 14.3 }).status, 'Needs attention');
 });
+
+test('self-tests: replies from engine and gearbox computers are combined', async () => {
+  const sim = new SimulatedElm({ scenario: 'cleared', virtualTime: true, gearboxEcu: true });
+  const elm = new Elm327(sim);
+  await elm.init();
+  const st = await elm.readMonitorStatus();
+  assert.equal(st.ecus, 2);
+  assert.equal(st.monitors.length, 7, 'the gearbox reply must not hide the engine computer\'s self-tests');
+  assert.deepEqual(st.monitors.filter((m) => !m.complete).map((m) => m.name), ['catalyst', 'evaporative system', 'O2 sensor']);
+  // Warning light on if any computer says so
+  sim.scenario = { ...sim.scenario, milOn: true, stored: ['P0420'] };
+  assert.equal((await elm.readMonitorStatus()).milOn, true);
+});
+
+test('misfire counts carry a plain verdict for the AI', async () => {
+  const quiet = await scan('healthy');
+  assert.match(quiet.summary.misfire_counts.verdict, /^normal/);
+  const bad = await scan('misfire');
+  assert.equal(bad.summary.misfire_counts.verdict, 'cylinder 2 stands out');
+});

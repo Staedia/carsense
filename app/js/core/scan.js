@@ -7,6 +7,7 @@
 import { PIDS, defByKey } from './pids.js';
 import { describeDtc } from './dtc.js';
 import { freezeFrameSummary } from './freeze-frame.js';
+import { misfireOutlier } from './rules.js';
 
 // Live sensors worth polling on a petrol engine, most useful first.
 export const LIVE_PIDS = [
@@ -151,6 +152,11 @@ export function summarize({
       last_drive: misfire.recent,
       avg_last_10_drives: misfire.avg10,
     };
+    // Pre-computed verdict so small AI models don't over-read tiny counts.
+    const o = misfireOutlier(out.misfire_counts);
+    out.misfire_counts.verdict = o
+      ? (o.cylinder ? `cylinder ${o.cylinder} stands out` : 'misfires on all cylinders')
+      : 'normal (small counts like these are background noise)';
   }
   if (batteryTest) {
     out.battery_test = {

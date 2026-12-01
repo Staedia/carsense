@@ -127,7 +127,17 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
 - **Live data at cold idle:** 800 rpm, coolant 36°C, battery 14.3 V, load 25%, trims +0.8/+0.8%, MAP 34 kPa, timing 8°, intake 28°C, outside 27°C. Healthy.
 - **Not reported by the ZS** (from the screenshot; to confirm): fuel use / fuel rate, fuel tank level, oil temp, commanded lambda, **air flow (MAF)**, catalyst temp.
 - **No MAF sensor**, so fuel economy now falls back to a speed-density estimate (intake pressure + rpm + intake temp + engine size, VE 85%), about ±15%. New "Engine size (litres)" setting, default 1.5.
-- Still to check: health check after a warm drive (self-tests, misfire counter, freeze frame), and trip distance vs odometer.
+- **First health check with AI (gpt-4o-mini, before the fixes above were merged):** said "Needs attention".
+  - Weak battery: from the old battery numbers.
+  - "Misfire cylinder 1": the counter was 1/0/0/0 (avg ~5), which is noise.
+  - "O2 sensor issues": it read the healthy pattern (front switching, rear steady) as a fault.
+  - Self-tests showed "1 of 1 done": the app was taking the first reply to PID 01, probably from the gearbox computer.
+- **Fixed:**
+  - Replies from all computers are now combined (warning light from any; a self-test is done only if every computer that runs it says so).
+  - AI prompt guardrails: don't list normal readings, the healthy O2 pattern, misfire noise thresholds, how to judge the battery test.
+  - The summary carries a pre-computed misfire verdict.
+  - Small models misread data more; Claude Sonnet is the recommended model.
+- Still to check: rerun after merging (self-test count should be ~7), a trip vs the odometer, and freeze frame when a code exists.
 
 ## Ideas not built yet
 

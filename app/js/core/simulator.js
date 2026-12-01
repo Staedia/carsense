@@ -181,12 +181,14 @@ export class SimulatedElm {
    * @param {number} opts.seed
    * @param {number[]} opts.supported Mode 01 PIDs the fake car answers
    * @param {boolean} opts.engineRunning false = ignition on, engine off
+   * @param {boolean} opts.gearboxEcu a second computer (gearbox) also answers some requests, first
    */
   constructor({
     scenario = 'healthy', latencyMs = 0, virtualTime = false, virtualStepSec = 0.07,
     ignitionOn = true, ignoreSpacesOff = false, seed = 7, supported = DEFAULT_SUPPORTED,
-    engineRunning = true,
+    engineRunning = true, gearboxEcu = false,
   } = {}) {
+    this.gearboxEcu = gearboxEcu;
     if (!SCENARIOS[scenario]) throw new Error(`Unknown scenario: ${scenario}`);
     this.scenario = { ...BASE_EXTRAS, ...SCENARIOS[scenario] };
     this.supported = supported;
@@ -302,6 +304,8 @@ export class SimulatedElm {
         const status = {
           milOn: this.scenario.milOn, dtcCount: this.scenario.stored.length, incomplete: this.scenario.incomplete,
         };
+        // A gearbox computer reports only its own components monitor.
+        if (this.gearboxEcu) out.push(this._fmt([0x41, 0x01, 0x00, 0x04, 0x00, 0x00]));
         out.push(this._fmt([0x41, 0x01, ...encodeMonitorStatus(status)]));
         return out;
       }
