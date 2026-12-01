@@ -10,9 +10,9 @@
 
 ### ▶ [Try it now](https://staedia.github.io/carsense/): tap **Try demo**, no dongle needed
 
-| Health check report | Live data and trip | Battery test | Code lookup |
+| Car status | Health check report | Live data and trip | Battery test |
 |---|---|---|---|
-| <img src="docs/screenshot-offline-report.png" width="200" alt="Health check report explaining a cylinder 2 misfire, with the trouble code details and freeze frame"> | <img src="docs/screenshot-live-trip.png" width="200" alt="Live gauges with fuel economy and a running trip showing distance, time, fuel and cost"> | <img src="docs/screenshot-battery-test.png" width="200" alt="Battery test result showing resting, cranking and charging voltage"> | <img src="docs/screenshot-code-lookup.png" width="200" alt="Code lookup explaining P0420"> |
+| <img src="docs/screenshot-car-status.png" width="200" alt="Car status: all clear, battery charging, engine warmed up, with an early warning that the catalytic converter is near its limit"> | <img src="docs/screenshot-offline-report.png" width="200" alt="Health check report explaining a cylinder 2 misfire, with the trouble code details and freeze frame"> | <img src="docs/screenshot-live-trip.png" width="200" alt="Live gauges with fuel economy and a running trip showing distance, time, fuel and cost"> | <img src="docs/screenshot-battery-test.png" width="200" alt="Battery test result showing resting, starting and charging voltage"> |
 
 ## Why
 
