@@ -191,6 +191,30 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
 - Import maps need iOS 16.4+ / Chrome 89+; older browsers ignore them and just load unversioned files (still works, only without cache-busting).
 - Current version: 2026-12-01.3.
 
+### 1 Dec 2026: second MG capability report (after the multi-ECU fix)
+- **Confirmed fixed:**
+  - computer names: engine "ECM-Engine Control", gearbox "TCM-TransmisCtrl"
+  - calibration IDs: engine `U71TA87R7415AN01`, gearbox `1000590301`
+  - freeze frame per computer: the engine can save 11 values, the gearbox 3; nothing stored
+- **Module IDs** were shown as garbage because MG sends them as packed digits (BCD), not text. Fixed (`idText`): trailing AA/FF/00 filler is dropped, and an all-FF record means "not set".
+- **MG ZS module part numbers (UDS F187):**
+
+| Address | Reply | Part number | Other | Likely module (unconfirmed) |
+|---|---|---|---|---|
+| 720 | 728 | 1042502701 | supplier 0544764491 | |
+| 721 | 729 | 1063772801 | hardware 1053409101 | |
+| 724 | 72C | 1034723603 | supplier 7224034785 | |
+| 730 | 738 | 1042916701 | supplier 0421539008 | |
+| 740 | 748 | 1033701001 | hardware 1032724401 | Body control module (forum: talking to 740 sets off the alarm on UK/EU MGs) |
+| 750 | 758 | 1047692701 | supplier 0544969533 | |
+| 760 | 768 | 1007078201 | hardware 1031224405 | Instrument cluster (a log shows the cluster replying from 768 with the odometer) |
+| 761 | 769 | 1043076701 | supplier 0654556455 | |
+| 7E0 | 7E8 | name "1.5VCT" | | Engine |
+| 7E1 | 7E9 | 1000590101 | supplier 0690658877 | Gearbox |
+
+- **Safety:** a forum post says requests to the BCM (740) set off the alarm on UK/EU-spec MGs. The module scan checkbox now warns about this; it stays opt-in. Waiting on whether the owner's (likely AU-spec) car reacted.
+- First use of `npm run release`: version 2026-12-01.4.
+
 ## Ideas not built yet
 
 - Health history and trends: save each check, chart fuel trims / battery / misfires over weeks

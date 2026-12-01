@@ -66,6 +66,22 @@ const KNOWN_ADDRESSES = { 0x7e0: 'Engine computer', 0x7e1: 'Gearbox computer', 0
 
 const ascii = (bytes) => String.fromCharCode(...bytes.filter((b) => b >= 0x20 && b < 0x7f)).trim();
 
+/**
+ * Turn an identification record (part number, supplier...) into text.
+ * Some makers send text; others (e.g. SAIC/MG) send packed digits, two per
+ * byte (10 42 50 27 01 -> "1042502701"). Filler bytes (AA, FF, 00) at the
+ * end are dropped; a record that is all filler means "not set".
+ */
+export function idText(bytes) {
+  let end = bytes.length;
+  while (end > 0 && [0xaa, 0xff, 0x00].includes(bytes[end - 1])) end--;
+  const b = bytes.slice(0, end);
+  if (!b.length) return null;
+  const printable = b.every((x) => x >= 0x20 && x < 0x7f);
+  if (printable && b.length >= 2 && /[A-Za-z0-9]{2}/.test(String.fromCharCode(...b))) return ascii(b);
+  return b.map((x) => x.toString(16).toUpperCase().padStart(2, '0')).join('');
+}
+
 // Lines with headers on (ATH1): "7E8 06 41 00 BE 3E B8 13" -> { id, data }
 export function parseHeaderLine(line, is29bit = false) {
   const hex = line.replace(/\s+/g, '').toUpperCase();
@@ -295,7 +311,7 @@ async function run(elm, {
         for (const [did, label] of IDS) {
           const lines = await send(`22F1${hex2(did)}`, 3000);
           const msg = parseResponses(lines).find((b) => b[0] === 0x62 && b[1] === 0xf1 && b[2] === did);
-          const text = msg ? ascii(msg.slice(3)) : '';
+          const text = msg ? idText(msg.slice(3)) : null;
           if (text) m.ids[label] = text;
           if (m.ids.name || Object.keys(m.ids).length >= 2) break;
         }

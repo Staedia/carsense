@@ -32,11 +32,13 @@ const SIM_VIN = 'LSJA24000KS000001';
 // With gateway: true, only the engine (and gearbox) answer, like many newer cars.
 // Like the real MG ZS, most modules decline the "name" request (F197) and
 // only give a part number (F187) or supplier (F18A).
+// Values are text, or byte arrays for records sent as packed digits (as the
+// real MG ZS does: part number 10 42 50 27 01, padded with AA).
 const SIM_MODULES = {
   0x7e0: { reply: '7E8', ids: { 0x97: '1.5VCT' } },
-  0x720: { reply: '728', ids: { 0x87: '10318220', 0x8a: 'SIMCLUSTER' } },
+  0x720: { reply: '728', ids: { 0x87: [0x10, 0x42, 0x50, 0x27, 0x01, 0xaa, 0xaa], 0x8a: [0x05, 0x44, 0x76, 0x44, 0x91, 0xaa] } },
   0x726: { reply: '72E', ids: { 0x97: 'ABS' } },
-  0x740: { reply: '748', ids: { 0x87: '10471234', 0x8a: 'SIMBCM' } },
+  0x740: { reply: '748', ids: { 0x87: [0x10, 0x33, 0x70, 0x10, 0x01, 0xaa], 0x8a: [0xff, 0xff, 0xff, 0xff, 0xff, 0xaa], 0x91: [0x10, 0x32, 0x72, 0x44, 0x01] } },
   0x752: { reply: '75A', ids: { 0x97: 'AIRBAG' } },
 };
 // Mode 06 test groups the fake engine computer reports (misfire ones are added per cylinder).
@@ -288,7 +290,7 @@ export class SimulatedElm {
 
   _modules() {
     const m = { ...SIM_MODULES };
-    if (this.gearboxEcu) m[0x7e1] = { reply: '7E9', ids: { 0x87: '10012345' } };
+    if (this.gearboxEcu) m[0x7e1] = { reply: '7E9', ids: { 0x87: [0x10, 0x00, 0x59, 0x01, 0x01, 0xaa], 0x8a: [0x06, 0x90, 0x65, 0x88, 0x77] } };
     if (this.gateway) {
       for (const id of Object.keys(m).map(Number)) if (id !== 0x7e0 && id !== 0x7e1) delete m[id];
     }
@@ -364,7 +366,8 @@ export class SimulatedElm {
         const did = parseInt(c.slice(4), 16);
         const val = mod.ids[did];
         if (!val) return [...out, this._frame(mod.reply, [0x7f, 0x22, 0x31])]; // request out of range
-        return [...out, ...this._message([0x62, 0xf1, did, ...[...val].map((ch) => ch.charCodeAt(0))], mod.reply)];
+        const bytes = Array.isArray(val) ? val : [...val].map((ch) => ch.charCodeAt(0));
+        return [...out, ...this._message([0x62, 0xf1, did, ...bytes], mod.reply)];
       }
       if (this.header !== 0x7e0) return [...out, this._frame(mod.reply, [0x7f, parseInt(c.slice(0, 2), 16) || 0, 0x11])];
     }
