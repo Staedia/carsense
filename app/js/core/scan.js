@@ -97,7 +97,7 @@ function switches(points) {
 }
 
 export function summarize({
-  vehicle, vin, monitor, stored, pending, once, live, misfire, batteryTest, freezeFrame, testParts, userNote,
+  vehicle, vin, monitor, stored, pending, once, live, misfire, batteryTest, freezeFrame, testParts, moduleCodes, userNote,
 }) {
   const readings = {};
   for (const [key, points] of Object.entries(live.series)) {
@@ -149,6 +149,7 @@ export function summarize({
   };
   if (freezeFrame) out.freeze_frame = freezeFrameSummary(freezeFrame);
   if (testParts?.length) out.self_test_results = selfTestSummary(testParts);
+  if (moduleCodes?.length) out.other_module_codes = moduleCodes;
   if (misfire) {
     out.misfire_counts = {
       // index 0 = cylinder 1
@@ -176,7 +177,7 @@ export function summarize({
 
 export async function runHealthCheck(elm, {
   vehicle, userNote, durationSec = 60, signal, onSample, onProgress, onStage,
-  now, minCycleMs = 0, maxCycles, batteryTest,
+  now, minCycleMs = 0, maxCycles, batteryTest, moduleCodes,
 } = {}) {
   onStage?.('Reading warning light and trouble codes');
   const monitor = await elm.readMonitorStatus();
@@ -203,6 +204,6 @@ export async function runHealthCheck(elm, {
     throw new Error('No live data came back from the car. Is the engine running?');
   }
   return summarize({
-    vehicle, vin, monitor, stored, pending, once, live, misfire, batteryTest, freezeFrame, testParts, userNote,
+    vehicle, vin, monitor, stored, pending, once, live, misfire, batteryTest, freezeFrame, testParts, moduleCodes, userNote,
   });
 }

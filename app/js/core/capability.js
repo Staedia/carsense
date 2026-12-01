@@ -61,41 +61,13 @@ const INFO_NAMES = {
   0x08: 'In-use performance counters', 0x0a: 'Computer name', 0x0b: 'In-use performance counters (diesel)',
 };
 
-// Well-known diagnostic addresses (CAN 11-bit). Varies by maker; a guide only.
-const KNOWN_ADDRESSES = { 0x7e0: 'Engine computer', 0x7e1: 'Gearbox computer', 0x7e2: 'Hybrid / other powertrain' };
+import { KNOWN_ADDRESSES, idText, parseHeaderLine, discoverModules } from './modules.js';
+
+// Re-exported for existing callers and tests.
+export { idText, parseHeaderLine };
 
 const ascii = (bytes) => String.fromCharCode(...bytes.filter((b) => b >= 0x20 && b < 0x7f)).trim();
 
-/**
- * Turn an identification record (part number, supplier...) into text.
- * Some makers send text; others (e.g. SAIC/MG) send packed digits, two per
- * byte (10 42 50 27 01 -> "1042502701"). Filler bytes (AA, FF, 00) at the
- * end are dropped; a record that is all filler means "not set".
- */
-export function idText(bytes) {
-  let end = bytes.length;
-  while (end > 0 && [0xaa, 0xff, 0x00].includes(bytes[end - 1])) end--;
-  const b = bytes.slice(0, end);
-  if (!b.length) return null;
-  const printable = b.every((x) => x >= 0x20 && x < 0x7f);
-  if (printable && b.length >= 2 && /[A-Za-z0-9]{2}/.test(String.fromCharCode(...b))) return ascii(b);
-  return b.map((x) => x.toString(16).toUpperCase().padStart(2, '0')).join('');
-}
-
-// Lines with headers on (ATH1): "7E8 06 41 00 BE 3E B8 13" -> { id, data }
-export function parseHeaderLine(line, is29bit = false) {
-  const hex = line.replace(/\s+/g, '').toUpperCase();
-  const idLen = is29bit ? 8 : 3;
-  if (!/^[0-9A-F]+$/.test(hex) || hex.length < idLen + 2) return null;
-  const id = hex.slice(0, idLen);
-  const bytes = hex.slice(idLen).match(/../g)?.map((h) => parseInt(h, 16)) || [];
-  const pci = bytes[0];
-  // Single frame: first byte is the length. (Multi-frame isn't needed here.)
-  if (pci == null || pci > 0x07) return { id, data: bytes.slice(1), frameType: pci >> 4 };
-  return { id, data: bytes.slice(1, 1 + pci), frameType: 0 };
-}
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const abortError = () => Object.assign(new Error('Report cancelled'), { name: 'AbortError' });
 
 /**
@@ -278,53 +250,11 @@ async function run(elm, {
       r.modules = { checked: false, reason: 'Only available on cars using 11-bit CAN (most cars from about 2008).' };
     } else {
       onStage('Looking for other modules (about 30 seconds)');
-      const found = [];
-      const ids = [];
-      for (let id = 0x700; id <= 0x7f7; id++) if ((id & 0x0f) < 8 && id !== 0x7df) ids.push(id);
-      await send('ATH1');
-      await send('ATST19'); // answer within ~100 ms or move on
-      for (let i = 0; i < ids.length; i++) {
-        const id = ids[i];
-        await send(`ATSH${id.toString(16).toUpperCase()}`);
-        const lines = await send('3E00', 1500);
-        for (const line of lines) {
-          const p = parseHeaderLine(line);
-          if (!p) continue;
-          const positive = p.data[0] === 0x7e;
-          const negative = p.data[0] === 0x7f && p.data[1] === 0x3e;
-          if ((positive || negative) && !found.some((f) => f.requestId === id)) {
-            found.push({ requestId: id, replyId: p.id, name: KNOWN_ADDRESSES[id] || null });
-          }
-        }
-        onProgress(0.65 + (0.25 * (i + 1)) / ids.length);
-        if (i % 16 === 15) await sleep(0);
-      }
-      // Ask each module its name (headers off so multi-frame replies are reassembled).
-      await send('ATH0');
-      await send('ATST32');
-      // Standard identification records, most descriptive first. Many
-      // modules only answer some of them in their default (read-only) session.
-      const IDS = [[0x97, 'name'], [0x87, 'part number'], [0x8a, 'supplier'], [0x91, 'hardware number'], [0x95, 'software version']];
-      for (const m of found) {
-        await send(`ATSH${m.requestId.toString(16).toUpperCase()}`);
-        m.ids = {};
-        for (const [did, label] of IDS) {
-          const lines = await send(`22F1${hex2(did)}`, 3000);
-          const msg = parseResponses(lines).find((b) => b[0] === 0x62 && b[1] === 0xf1 && b[2] === did);
-          const text = msg ? idText(msg.slice(3)) : null;
-          if (text) m.ids[label] = text;
-          if (m.ids.name || Object.keys(m.ids).length >= 2) break;
-        }
-      }
-      await send('ATSH7DF'); // back to the standard OBD address
+      const found = await discoverModules(send, { onProgress: (p) => onProgress(0.65 + 0.25 * p) });
       r.modules = {
         checked: true,
-        addressesTried: ids.length,
-        found: found.map((m) => ({
-          address: m.requestId.toString(16).toUpperCase(), replyAddress: m.replyId,
-          name: m.ids.name || m.name || 'Unknown module',
-          ids: m.ids,
-        })),
+        addressesTried: 128,
+        found: found.map((m) => ({ address: m.address, replyAddress: m.replyAddress, name: m.name || 'Unknown module', ids: m.ids })),
       };
     }
   }

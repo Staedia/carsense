@@ -243,6 +243,18 @@ export function ruleBasedReport(summary) {
     });
   }
 
+  // Codes from other modules (ABS, body, airbag...), from "Scan all modules".
+  const others = (summary.other_module_codes || []).filter((c) => !explained.has(c.code));
+  if (others.length) {
+    const urgent = others.some((c) => c.state === 'active' || c.warning_light);
+    findings.push({
+      severity: urgent ? 2 : 1, confidence: 'medium', codes: others.map((c) => c.code),
+      cause: `Fault codes in other modules (${[...new Set(others.map((c) => c.module))].slice(0, 3).join(', ')})`,
+      reason: others.slice(0, 3).map((c) => `${c.code}${c.failure ? ` (${c.failure})` : ''} in ${c.module}, ${c.state}`).join('; ') + '.',
+      checks: ['Have the module checked by a garage with a scanner for your make; these codes are often maker-specific', 'Check related fuses and connectors for the system involved'],
+    });
+  }
+
   // Say when the code was set, from the freeze frame snapshot.
   const ff = summary.freeze_frame;
   if (ff?.code) {
