@@ -24,6 +24,11 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <div class="update-bar" id="updateBar" role="status" hidden>
+    <span id="updateText">A newer version of CarSense is available.</span>
+    <button class="btn primary" type="button" id="updateBtn">Update now</button>
+  </div>
+
   <header class="top">
     <div class="brand">
       <img src="icon.svg" alt="" width="28" height="28">
@@ -153,6 +158,7 @@
   <footer>
     <p>CarSense gives educational estimates, not a professional diagnosis. For anything serious, see a mechanic. Never use your phone while driving.</p>
     <p><button class="link-btn" id="aboutBtn" type="button">About &amp; privacy</button> · <a href="https://github.com/Staedia/carsense" target="_blank" rel="noopener noreferrer">Source code</a></p>
+    <p>Version <span id="appVersion"></span> · <button class="link-btn" id="checkUpdateBtn" type="button">Check for updates</button></p>
   </footer>
 
   <dialog id="about">
