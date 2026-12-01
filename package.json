@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "demo": "node cli/demo.mjs",
-    "serve": "node cli/serve.mjs"
+    "serve": "node cli/serve.mjs",
+    "release": "node cli/release.mjs"
   },
   "license": "AGPL-3.0-only"
 }

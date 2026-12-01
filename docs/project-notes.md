@@ -183,6 +183,14 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
 - On opening (and when the app returns to the foreground), the app fetches `version.json` with no cache. If it's newer than the running version, a banner offers **Update now**, which re-downloads every app file (`cache: 'reload'`) and reloads.
 - **Release step:** bump `VERSION` in `app/js/version.js` and `app/version.json` together; `npm test` checks they match and that `APP_FILES` lists every module. Version format: `YYYY-MM-DD.n`.
 
+### 1 Dec 2026: versioned file URLs (cache-busting), done properly
+- Right after the version-check release, the owner's phone loaded the new `index.html` (with the "Check for updates" button) but old cached `main.js`, so the button did nothing. This is the mixed-cache problem that was declined earlier; it actually happened, so it's now fixed.
+- `index.html` has an **import map** that points every module at `…js?v=VERSION`; the stylesheet and main script carry `?v=VERSION` too. A new page therefore always loads matching new code.
+- The CSP stays strict: `script-src 'self' 'sha256-…'` allows exactly that import map.
+- **Release step is now one command: `npm run release` (then `npm test`).** It bumps `version.js`, `version.json`, the import map, the links and the CSP hash. Tests fail if any of them disagree.
+- Import maps need iOS 16.4+ / Chrome 89+; older browsers ignore them and just load unversioned files (still works, only without cache-busting).
+- Current version: 2026-12-01.3.
+
 ## Ideas not built yet
 
 - Health history and trends: save each check, chart fuel trims / battery / misfires over weeks

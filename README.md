@@ -94,7 +94,7 @@ node cli/demo.mjs --capability --modules         # car capability report
 With Claude: `ANTHROPIC_API_KEY=sk-ant-... node cli/demo.mjs --scenario lean` (PowerShell: `$env:ANTHROPIC_API_KEY="sk-ant-..."; node cli/demo.mjs --scenario lean`).
 With a local model: `node cli/demo.mjs --provider openai --base-url http://localhost:11434/v1 --model qwen2.5:7b`.
 
-**Releasing an update:** bump the version in both `app/js/version.js` and `app/version.json` (`npm test` checks they match). Phones running an older version then show an "Update now" banner; the version is shown in the app's footer.
+**Releasing an update:** run `npm run release`, then `npm test`. It bumps the version everywhere: `app/js/version.js`, `app/version.json`, and the versioned file links in `app/index.html` (with the security policy hash that allows them). Every code file then loads with the version in its URL, so a phone can never mix a new page with old cached code. Phones on an older version show an "Update now" banner, and the version is shown in the footer. `npm test` fails if anything is out of sync.
 
 To use an AI provider that isn't in the list, add its `https://` host to `connect-src` in the Content Security Policy at the top of `app/index.html`.
 
