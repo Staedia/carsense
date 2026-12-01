@@ -39,29 +39,13 @@ const PID_NAMES = {
 };
 export const pidName = (pid) => PIDS[pid]?.label || PID_NAMES[pid] || `PID ${hex2(pid)}`;
 
-// Mode 06 test groups (OBDMIDs), the common ones.
-function midName(mid) {
-  if (mid >= 0x01 && mid <= 0x10) return `O2 sensor test (bank ${Math.ceil(mid / 4)}, sensor ${((mid - 1) % 4) + 1})`;
-  if (mid >= 0x41 && mid <= 0x50) return `O2 sensor heater test (bank ${Math.ceil((mid - 0x40) / 4)}, sensor ${((mid - 0x41) % 4) + 1})`;
-  const named = {
-    0x21: 'Catalyst test (bank 1)', 0x22: 'Catalyst test (bank 2)', 0x31: 'EGR test', 0x32: 'EGR test 2',
-    0x35: 'Variable valve timing test (bank 1)', 0x36: 'Variable valve timing test (bank 2)',
-    0x39: 'Evap leak test (0.150")', 0x3a: 'Evap leak test (0.090")', 0x3b: 'Evap leak test (0.040")',
-    0x3c: 'Evap leak test (0.020")', 0x3d: 'Evap purge flow test', 0x61: 'Heated catalyst test (bank 1)',
-    0x71: 'Secondary air test', 0x81: 'Fuel system test (bank 1)', 0x82: 'Fuel system test (bank 2)',
-    0x85: 'Boost pressure test', 0x98: 'NOx sensor test', 0xb0: 'Particulate filter test', 0xa1: 'Misfire counters (all cylinders)',
-  };
-  if (named[mid]) return named[mid];
-  if (mid >= 0xa2 && mid <= 0xad) return `Misfire counter, cylinder ${mid - 0xa1}`;
-  return `Test group ${hex2(mid)}`;
-}
-
 const INFO_NAMES = {
   0x02: 'VIN', 0x04: 'Calibration ID (software version)', 0x06: 'Calibration verification number',
   0x08: 'In-use performance counters', 0x0a: 'Computer name', 0x0b: 'In-use performance counters (diesel)',
 };
 
 import { KNOWN_ADDRESSES, idText, parseHeaderLine, discoverModules } from './modules.js';
+import { midName, summarizeTestResults, testDetailText } from './selftests.js';
 
 // Re-exported for existing callers and tests.
 export { idText, parseHeaderLine };
@@ -219,6 +203,8 @@ async function run(elm, {
     }
   }
   r.car.mode06 = elm.isCan ? [...mids].filter((x) => x % 0x20 !== 0).sort((a, b) => a - b).map((m) => ({ mid: hex2(m), name: midName(m) })) : null;
+  // The test values themselves, with the car's own limits.
+  r.car.mode06Results = elm.isCan ? summarizeTestResults(await elm.readTestResults().catch(() => [])) : [];
   onProgress(0.55);
 
   // ---- Mode 09: vehicle information ----
@@ -345,6 +331,14 @@ export function capabilityText(r) {
   L.push('');
   L.push(`CAR'S TEST RESULTS (MODE 06): ${r.car.mode06 ? `${r.car.mode06.length} tests` : 'not available'}`);
   for (const m of r.car.mode06 || []) L.push(`- ${m.mid} ${m.name}`);
+  if (r.car.mode06Results?.length) {
+    L.push('');
+    L.push('SELF-TEST RESULTS (raw value vs the car\'s own limits; position 0% = far from the limit, 100% = at it)');
+    for (const p of r.car.mode06Results) {
+      L.push(`- ${p.name}: ${p.level === 'good' ? 'passing' : p.level === 'watch' ? 'near its limit' : 'failing'}`);
+      for (const d of p.details) L.push(`    ${testDetailText(d)}`);
+    }
+  }
   L.push('');
   L.push('VEHICLE INFO (MODE 09)');
   for (const i of r.car.mode09) L.push(`- ${i.info} ${i.name}`);

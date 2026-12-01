@@ -18,7 +18,8 @@ import { TripRecorder, tripCost, tripTotals, tripsCsv } from './core/trip.js';
 import { runCapabilityReport, capabilityText } from './core/capability.js';
 import { VERSION, latestVersion, updateNow } from './version.js';
 import { runGlance, assessGlance } from './core/glance.js';
-import { runModuleScan, rememberModules, moduleLabel, STATE_TEXT } from './core/modules.js';
+import { testDetailText } from './core/selftests.js';
+import { runModuleScan, rememberModules, moduleLabel, moduleScanText, STATE_TEXT } from './core/modules.js';
 import { snapshotFromGlance, addSnapshot, trends } from './core/history.js';
 
 const $ = (id) => document.getElementById(id);
@@ -543,6 +544,10 @@ function renderStatus(a, g, history) {
       <div class="headline">${esc(a.headline)}</div>
     </div>
     ${resultList(a.rows)}
+    ${g.parts.length ? `<details class="past-faults"><summary>Self-test details <span class="muted">(raw values and limits)</span></summary>
+      <ul class="plain small">${g.parts.flatMap((p) => p.details.map((d) => `<li>${esc(testDetailText(d))}</li>`)).join('')}</ul>
+      <p class="note">These are the engine computer's own test results. "Near the limit" means a value has used up 85% or more of the room before the car would call it a fault. Some manufacturer tests are hard to interpret, so treat a single near-limit result as a hint, and watch the trend.</p>
+    </details>` : ''}
     ${codesRow ? `<h3 class="sub">Codes <span class="muted">(tap for details)</span></h3>${codesRow.codes.map((c) => codeDetails(c.code, { pending: g.codes.pending.includes(c) })).join('')}` : ''}
     <h3 class="sub">Trends</h3>
     ${trendHtml}
@@ -619,24 +624,46 @@ function moduleCodeHtml(c) {
 const capitalise = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function renderModules(scan) {
-  const withCodes = scan.modules.filter((m) => m.codes?.length);
+  const isCurrent = (c) => c.state !== 'history';
+  const withCodes = scan.modules.filter((m) => m.codes?.length)
+    // Modules with current codes first.
+    .sort((a, b) => Number(b.codes.some(isCurrent)) - Number(a.codes.some(isCurrent)));
   const clean = scan.modules.filter((m) => m.codes && !m.codes.length);
   const declined = scan.modules.filter((m) => !m.codes);
-  const current = withCodes.flatMap((m) => m.codes).filter((c) => c.state !== 'history');
+  const current = withCodes.flatMap((m) => m.codes).filter(isCurrent);
+  const past = withCodes.flatMap((m) => m.codes).filter((c) => !isCurrent(c));
+  const currentModules = withCodes.filter((m) => m.codes.some(isCurrent)).length;
   const status = current.some((c) => c.state === 'active' || c.warningLight) ? 'Needs attention' : current.length ? 'Watch' : 'Good';
   const icon = { Good: '●', Watch: '▲', 'Needs attention': '■' }[status];
   const headline = current.length
-    ? `${current.length} code${current.length > 1 ? 's' : ''} in ${new Set(withCodes.filter((m) => m.codes.some((c) => c.state !== 'history')).map(moduleLabel)).size} module${withCodes.length > 1 ? 's' : ''}.`
-    : withCodes.length ? 'No current faults. Only past faults are stored.' : 'No codes in any module.';
+    ? `${current.length} current code${current.length > 1 ? 's' : ''} in ${currentModules} module${currentModules > 1 ? 's' : ''}${past.length ? `, plus ${past.length} past fault${past.length > 1 ? 's' : ''}` : ''}.`
+    : past.length ? `No current faults. ${past.length} past fault${past.length > 1 ? 's are' : ' is'} stored.` : 'No codes in any module.';
+  const moduleHtml = (m) => {
+    const now = m.codes.filter(isCurrent);
+    const old = m.codes.filter((c) => !isCurrent(c));
+    return `<h3 class="sub">${esc(moduleLabel(m))}</h3>
+      ${now.map(moduleCodeHtml).join('')}
+      ${old.length ? `<details class="past-faults"><summary>${old.length} past fault${old.length > 1 ? 's' : ''} <span class="muted">(tap to show)</span></summary>${old.map(moduleCodeHtml).join('')}</details>` : ''}`;
+  };
   $('modulesResult').innerHTML = `
     <div class="report-head flush">
       <span class="badge ${esc(status.split(' ')[0])}">${icon} ${esc(status)}</span>
       <div class="headline">${esc(headline)}</div>
     </div>
-    ${withCodes.map((m) => `<h3 class="sub">${esc(moduleLabel(m))}</h3>${m.codes.map(moduleCodeHtml).join('')}`).join('')}
+    ${past.length ? '<p class="note">Past faults are common: modules log brief glitches, for example during a low-battery start or a battery change. They matter most if the same fault keeps coming back or you notice a symptom.</p>' : ''}
+    ${withCodes.map(moduleHtml).join('')}
     ${clean.length ? `<p class="note"><strong>No codes:</strong> ${clean.map((m) => esc(moduleLabel(m))).join(', ')}.</p>` : ''}
     ${declined.length ? `<p class="note"><strong>Didn't share codes:</strong> ${declined.map((m) => `${esc(moduleLabel(m))} (${esc(m.note)})`).join(', ')}.</p>` : ''}
-    <p class="note">${scan.modules.length} modules checked${scan.discovered ? ' (found this time and remembered for next time)' : ''}. Past faults may have fixed themselves; current ones are included in your next health check. CarSense only reads codes; it can't clear them.</p>`;
+    <div class="btn-row">
+      <button class="btn" type="button" id="modulesCopy">Copy full list</button>
+      <button class="btn" type="button" id="modulesSave">Download</button>
+    </div>
+    <p class="note">${scan.modules.length} modules checked${scan.discovered ? ' (found this time and remembered for next time)' : ''}. Current codes are included in your next health check. CarSense only reads codes; it can't clear them.</p>`;
+  const text = moduleScanText(scan);
+  $('modulesCopy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(text); $('modulesCopy').textContent = 'Copied ✓'; } catch { downloadText(text, 'carsense-modules.txt'); }
+  });
+  $('modulesSave').addEventListener('click', () => downloadText(text, `carsense-modules-${new Date().toISOString().slice(0, 10)}.txt`));
 }
 
 function moduleCodesForCheck() {

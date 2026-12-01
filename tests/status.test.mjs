@@ -33,7 +33,8 @@ test('fuel system status decodes to plain states', () => {
 
 test('self-test margins: upper, lower and two-sided limits, signed values', () => {
   // Upper limit only: 0x80 of 0x200 = 25% of the way
-  assert.deepEqual(evaluateTest({ value: 0x80, min: 0, max: 0x200, uasid: 0x01 }), { pass: true, ratio: 0.25, level: 'good' });
+  const e = evaluateTest({ value: 0x80, min: 0, max: 0x200, uasid: 0x01 });
+  assert.deepEqual({ pass: e.pass, ratio: e.ratio, level: e.level, limits: e.limits }, { pass: true, ratio: 0.25, level: 'good', limits: 'upper' });
   // Near the upper limit
   assert.equal(evaluateTest({ value: 0x1d0, min: 0, max: 0x200, uasid: 0x01 }).level, 'watch');
   // Over the limit
@@ -160,4 +161,13 @@ test('health check includes self-test results; rules warn early', async () => {
   assert.equal(r.status, 'Watch');
   assert.match(r.likely_causes[0].cause, /Catalytic converter: early warning/);
   assert.ok(JSON.stringify(summary).length < 3600, `summary ${JSON.stringify(summary).length} chars`);
+});
+
+test('self-test details carry raw values and read clearly', async () => {
+  const { testDetailText } = await import('../app/js/core/selftests.js');
+  const [part] = summarizeTestResults([{ mid: 0x21, tid: 0x80, uasid: 0x01, value: 464, min: 0, max: 512 }]);
+  assert.equal(part.details[0].value, 464);
+  assert.equal(testDetailText(part.details[0]), 'Catalyst test (bank 1), test 80 (unit 01): value 464, must stay at or below 512. 91% of the way to the limit (near the limit).');
+  const signed = summarizeTestResults([{ mid: 0x35, tid: 0x80, uasid: 0x9c, value: 0xffe0, min: 0xff00, max: 0x0100 }])[0];
+  assert.match(testDetailText(signed.details[0]), /value -32, must stay between -256 and 256/);
 });

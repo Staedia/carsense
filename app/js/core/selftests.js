@@ -9,6 +9,24 @@
 // healthy, getting close to failing, or failing. That's an early warning
 // that usually comes long before a check-engine light.
 
+// Mode 06 test groups (OBDMIDs), the common ones.
+/** Plain name for a Mode 06 test group (OBDMID). */
+export function midName(mid) {
+  if (mid >= 0x01 && mid <= 0x10) return `O2 sensor test (bank ${Math.ceil(mid / 4)}, sensor ${((mid - 1) % 4) + 1})`;
+  if (mid >= 0x41 && mid <= 0x50) return `O2 sensor heater test (bank ${Math.ceil((mid - 0x40) / 4)}, sensor ${((mid - 0x41) % 4) + 1})`;
+  const named = {
+    0x21: 'Catalyst test (bank 1)', 0x22: 'Catalyst test (bank 2)', 0x31: 'EGR test', 0x32: 'EGR test 2',
+    0x35: 'Variable valve timing test (bank 1)', 0x36: 'Variable valve timing test (bank 2)',
+    0x39: 'Evap leak test (0.150")', 0x3a: 'Evap leak test (0.090")', 0x3b: 'Evap leak test (0.040")',
+    0x3c: 'Evap leak test (0.020")', 0x3d: 'Evap purge flow test', 0x61: 'Heated catalyst test (bank 1)',
+    0x71: 'Secondary air test', 0x81: 'Fuel system test (bank 1)', 0x82: 'Fuel system test (bank 2)',
+    0x85: 'Boost pressure test', 0x98: 'NOx sensor test', 0xb0: 'Particulate filter test', 0xa1: 'Misfire counters (all cylinders)',
+  };
+  if (named[mid]) return named[mid];
+  if (mid >= 0xa2 && mid <= 0xad) return `Misfire counter, cylinder ${mid - 0xa1}`;
+  return `Test group ${mid.toString(16).toUpperCase().padStart(2, '0')}`;
+}
+
 /** What part a Mode 06 test group (MID) belongs to. */
 export function partOfMid(mid) {
   if (mid >= 0x01 && mid <= 0x10) return 'o2';
@@ -81,7 +99,7 @@ export function evaluateTest({ value, min, max, uasid }) {
   }
   ratio = Math.max(0, Math.round(ratio * 100) / 100);
   const level = !pass ? 'bad' : ratio >= 0.85 ? 'watch' : 'good';
-  return { pass, ratio, level };
+  return { pass, ratio, level, v, lo, hi, limits: noLo ? 'upper' : noHi ? 'lower' : 'both' };
 }
 
 const RANK = { good: 0, watch: 1, bad: 2 };
@@ -96,8 +114,12 @@ export function summarizeTestResults(records) {
     const e = evaluateTest(r);
     if (!e) continue;
     const part = partOfMid(r.mid);
-    const cur = byPart.get(part) || { part, level: 'good', ratio: 0, tests: 0 };
+    const cur = byPart.get(part) || { part, level: 'good', ratio: 0, tests: 0, details: [] };
     cur.tests++;
+    cur.details.push({
+      mid: r.mid, tid: r.tid, uasid: r.uasid, name: midName(r.mid),
+      value: e.v, min: e.lo, max: e.hi, limits: e.limits, ratio: e.ratio, level: e.level,
+    });
     if (RANK[e.level] > RANK[cur.level] || (e.level === cur.level && e.ratio > cur.ratio)) {
       cur.level = e.level;
       cur.ratio = e.ratio;
@@ -105,6 +127,21 @@ export function summarizeTestResults(records) {
     byPart.set(part, cur);
   }
   return [...byPart.values()]
-    .map((p) => ({ ...p, name: PARTS[p.part].name, text: p.level === 'good' ? GOOD_TEXT : PARTS[p.part][p.level] }))
+    .map((p) => ({
+      ...p,
+      details: p.details.sort((a, b) => b.ratio - a.ratio),
+      name: PARTS[p.part].name,
+      text: p.level === 'good' ? GOOD_TEXT : PARTS[p.part][p.level],
+    }))
     .sort((a, b) => RANK[b.level] - RANK[a.level] || b.ratio - a.ratio);
+}
+
+const hex = (n) => n.toString(16).toUpperCase().padStart(2, '0');
+
+/** One test as readable text: name, raw value, limits and position. */
+export function testDetailText(d) {
+  const lim = d.limits === 'upper' ? `must stay at or below ${d.max}`
+    : d.limits === 'lower' ? `must stay at or above ${d.min}`
+      : `must stay between ${d.min} and ${d.max}`;
+  return `${d.name}, test ${hex(d.tid)} (unit ${hex(d.uasid)}): value ${d.value}, ${lim}. ${Math.round(d.ratio * 100)}% of the way to the limit${d.level === 'bad' ? ' (failing)' : d.level === 'watch' ? ' (near the limit)' : ''}.`;
 }

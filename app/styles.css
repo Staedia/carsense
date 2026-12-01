@@ -196,3 +196,7 @@ legend { color: var(--muted); font-size: .8rem; padding: 0 6px; }
 
 .result-list .lvl.info { background: var(--muted); }
 h3.sub { font-size: .8rem; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 16px 0 6px; }
+
+.past-faults { margin: 6px 0 4px; }
+.past-faults > summary { cursor: pointer; color: var(--muted); font-size: .9rem; padding: 6px 0; }
+ul.plain.small li { font-size: .82rem; color: var(--muted); }

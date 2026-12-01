@@ -7,8 +7,9 @@ import assert from 'node:assert/strict';
 import { Elm327 } from '../app/js/core/elm327.js';
 import { SimulatedElm } from '../app/js/core/simulator.js';
 import {
-  runModuleScan, rememberModules, parseUdsDtcs, dtcState, failureType, moduleLabel,
+  runModuleScan, rememberModules, parseUdsDtcs, dtcState, failureType, moduleLabel, moduleScanText,
 } from '../app/js/core/modules.js';
+import { explainDtc } from '../app/js/core/dtc-library.js';
 import { runHealthCheck } from '../app/js/core/scan.js';
 import { ruleBasedReport } from '../app/js/core/rules.js';
 
@@ -101,4 +102,30 @@ test('codes from other modules reach the health check and the rules', async () =
   assert.equal(r.status, 'Needs attention');
   assert.match(r.likely_causes[0].cause, /other modules \(ABS\)/);
   assert.match(r.likely_causes[0].reason, /C0035 \(no signal\) in ABS, active/);
+});
+
+test('the full list as text: every code, state, failure type and title, current first', async () => {
+  const { sim, elm } = await connect('modulefaults');
+  const scan = await runModuleScan(elm, { now: () => sim.now() });
+  const text = moduleScanText(scan, { when: new Date('2026-12-01T08:00:00Z') });
+  assert.match(text, /^CarSense module scan, 2026-12-01 08:00 UTC/);
+  assert.match(text, /ABS \[address 726, replies 72E\]\n {2}C0035-31 {2}active now, warning light {2}\| no signal/);
+  const body = text.slice(text.indexOf('Module 740'));
+  assert.ok(body.indexOf('B1325') < body.indexOf('B1A01'), 'stored before past');
+  assert.match(text, /AIRBAG \[address 752.*\n {2}didn't share codes: only answers in workshop mode/);
+  assert.match(text, /Totals: 1 active, 1 stored, 0 pending, 2 past faults, across 6 modules\./);
+});
+
+test('gearbox and camshaft codes seen on the real MG ZS are in the library', () => {
+  const expect = {
+    P0741: 'Torque converter clutch circuit performance or stuck off', P0742: 'Torque converter clutch circuit stuck on',
+    P0751: 'Shift solenoid A performance or stuck off', P0761: 'Shift solenoid C performance or stuck off',
+    P0766: 'Shift solenoid D performance or stuck off', P0867: 'Transmission fluid pressure',
+    P2707: 'Shift solenoid F performance or stuck off', P000B: 'Camshaft B position slow response (bank 1)',
+    U0146: 'Lost communication with gateway A',
+  };
+  for (const [code, title] of Object.entries(expect)) assert.equal(explainDtc(code).title, title, code);
+  assert.equal(explainDtc('P0755').title, 'Shift solenoid B');
+  assert.equal(explainDtc('P0773').title, 'Shift solenoid E electrical');
+  assert.equal(explainDtc('P1731').family.id, 'makerSpecific');
 });

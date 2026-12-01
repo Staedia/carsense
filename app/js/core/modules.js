@@ -12,6 +12,7 @@
 
 import { cleanLines, parseResponses, findError } from './elm327.js';
 import { decodeDtc } from './dtc.js';
+import { explainDtc } from './dtc-library.js';
 import { hex2 } from './pids.js';
 
 export const KNOWN_ADDRESSES = { 0x7e0: 'Engine computer', 0x7e1: 'Gearbox computer', 0x7e2: 'Hybrid / other powertrain' };
@@ -240,6 +241,26 @@ export const rememberModules = (scan) => scan.modules.map(({ requestId, address,
 export const STATE_TEXT = {
   active: 'active now', stored: 'stored, not failing right now', pending: 'pending (seen once)', history: 'past fault',
 };
+
+/** The whole scan as plain text, to copy to a mechanic, an AI or a forum. */
+export function moduleScanText(scan, { when = new Date() } = {}) {
+  const L = [`CarSense module scan, ${when.toISOString().slice(0, 16).replace('T', ' ')} UTC`, ''];
+  const order = { active: 0, stored: 1, pending: 2, history: 3 };
+  for (const m of scan.modules) {
+    const ids = Object.entries(m.ids || {}).filter(([k]) => k !== 'name').map(([k, v]) => `${k} ${v}`).join(', ');
+    L.push(`${moduleLabel(m)} [address ${m.address}${m.replyAddress ? `, replies ${m.replyAddress}` : ''}${ids ? `, ${ids}` : ''}]`);
+    if (!m.codes) L.push(`  didn't share codes: ${m.note}`);
+    else if (!m.codes.length) L.push('  no codes');
+    for (const c of [...(m.codes || [])].sort((a, b) => order[a.state] - order[b.state])) {
+      const title = explainDtc(c.code)?.title;
+      L.push(`  ${c.code}${c.ftb ? `-${c.ftb.toString(16).toUpperCase().padStart(2, '0')}` : ''}  ${STATE_TEXT[c.state]}${c.warningLight ? ', warning light' : ''}${c.failure ? `  | ${c.failure}` : ''}${title ? `  | ${title}` : ''}`);
+    }
+    L.push('');
+  }
+  const all = scan.modules.flatMap((m) => m.codes || []);
+  L.push(`Totals: ${all.filter((c) => c.state === 'active').length} active, ${all.filter((c) => c.state === 'stored').length} stored, ${all.filter((c) => c.state === 'pending').length} pending, ${all.filter((c) => c.state === 'history').length} past faults, across ${scan.modules.length} modules.`);
+  return `${L.join('\n')}\n`;
+}
 
 /** A readable module label: name, else part number, else address. */
 export function moduleLabel(m) {
