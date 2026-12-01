@@ -65,7 +65,7 @@ const BASE_EXTRAS = {
   freezeFrame: null, // { code, values } saved when a code set
   incomplete: [], // readiness monitors not finished yet
   misfire: { recent: [0, 1, 0, 0], avg10: [0, 0, 0, 0] },
-  battery: { rest: 12.45, crankMin: 10.3 }, // ignition on, engine off
+  battery: { rest: 12.45, crankMin: 10.3 }, // ignition on, engine off; crankMin = sustained cranking voltage
 };
 
 export const SCENARIOS = {
@@ -140,7 +140,7 @@ export const SCENARIOS = {
     label: 'Weak battery',
     description: 'Engine runs fine, but the battery is tired. Run the battery test to see it.',
     stored: [], pending: [], milOn: false,
-    battery: { rest: 11.95, crankMin: 8.9 },
+    battery: { rest: 11.8, crankMin: 8.4 },
     signals: {},
   },
   cleared: {
@@ -181,12 +181,14 @@ export class SimulatedElm {
    * @param {number} opts.seed
    * @param {number[]} opts.supported Mode 01 PIDs the fake car answers
    * @param {boolean} opts.engineRunning false = ignition on, engine off
+   * @param {boolean} opts.gearboxEcu a second computer (gearbox) also answers some requests, first
    */
   constructor({
     scenario = 'healthy', latencyMs = 0, virtualTime = false, virtualStepSec = 0.07,
     ignitionOn = true, ignoreSpacesOff = false, seed = 7, supported = DEFAULT_SUPPORTED,
-    engineRunning = true,
+    engineRunning = true, gearboxEcu = false,
   } = {}) {
+    this.gearboxEcu = gearboxEcu;
     if (!SCENARIOS[scenario]) throw new Error(`Unknown scenario: ${scenario}`);
     this.scenario = { ...BASE_EXTRAS, ...SCENARIOS[scenario] };
     this.supported = supported;
@@ -240,8 +242,10 @@ export class SimulatedElm {
       const { rest, crankMin } = this.scenario.battery;
       if (this.crankAt != null) {
         const tc = this._t() - this.crankAt;
-        // Starter motor pulls the voltage down hard, with ripple.
-        return tc < 0.1 ? rest - 0.2 : crankMin + Math.abs(noise(0.25));
+        // Starter motor inrush: a brief deep dip, then a steadier sag with ripple.
+        if (tc < 0.1) return rest - 0.2;
+        if (tc < 0.22) return crankMin - 1.1 + Math.abs(noise(0.1));
+        return crankMin + Math.abs(noise(0.25));
       }
       if (!this.engineRunning) return rest + noise(0.02);
     }
@@ -300,6 +304,8 @@ export class SimulatedElm {
         const status = {
           milOn: this.scenario.milOn, dtcCount: this.scenario.stored.length, incomplete: this.scenario.incomplete,
         };
+        // A gearbox computer reports only its own components monitor.
+        if (this.gearboxEcu) out.push(this._fmt([0x41, 0x01, 0x00, 0x04, 0x00, 0x00]));
         out.push(this._fmt([0x41, 0x01, ...encodeMonitorStatus(status)]));
         return out;
       }

@@ -2,7 +2,7 @@
 
 A running record of what's been built, why, and what's next. Paste this into a new working session to pick up where we left off.
 
-_Last updated: 30 Nov 2026_
+_Last updated: 1 Dec 2026_
 
 ## The project
 
@@ -114,6 +114,30 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
 - Copyright holder: Staedia. Every source file has an `SPDX-License-Identifier: AGPL-3.0-only` header. About dialog shows the licence and a source link (the AGPL requires offering source to users of a hosted version).
 - Monetising discussed: owner is pro open source. Preferred options if ever needed: sponsorship/donations, disclosed dongle affiliate links, optional paid "no API key needed" AI tier (pay for hosting convenience, not features). Avoid open-core. Validate demand first (ask commenters; ask what cars they drive for testing).
 - Name "CarSense" is not trademarked; check for existing uses before investing in the brand.
+
+### 1 Dec 2026: first real-car readings (MG ZS 1.5, iCar Pro 2S)
+- **Battery test:** resting 12.10 V (ignition on), lowest 8.20 V, charging 14.30 V. The car started normally, so "Needs attention" was too harsh.
+  - The single lowest reading caught the split-second inrush dip.
+  - The resting reading was taken with the ignition on.
+- **Fixed:**
+  - The verdict now uses the *sustained* cranking voltage (ignoring the first 0.25 s); the brief dip is shown for information.
+  - Resting bands are lowered by 0.2 V when the ignition is on (detected: the engine computer answers with 0 rpm).
+  - Cranking bands are set for the OBD port (good ≥ 9.5 V, watch ≥ 9.0 V).
+  - The same readings would now give "Watch" for resting and judge the crank on its sustained value.
+- **Live data at cold idle:** 800 rpm, coolant 36°C, battery 14.3 V, load 25%, trims +0.8/+0.8%, MAP 34 kPa, timing 8°, intake 28°C, outside 27°C. Healthy.
+- **Not reported by the ZS** (from the screenshot; to confirm): fuel use / fuel rate, fuel tank level, oil temp, commanded lambda, **air flow (MAF)**, catalyst temp.
+- **No MAF sensor**, so fuel economy now falls back to a speed-density estimate (intake pressure + rpm + intake temp + engine size, VE 85%), about ±15%. New "Engine size (litres)" setting, default 1.5.
+- **First health check with AI (gpt-4o-mini, before the fixes above were merged):** said "Needs attention".
+  - Weak battery: from the old battery numbers.
+  - "Misfire cylinder 1": the counter was 1/0/0/0 (avg ~5), which is noise.
+  - "O2 sensor issues": it read the healthy pattern (front switching, rear steady) as a fault.
+  - Self-tests showed "1 of 1 done": the app was taking the first reply to PID 01, probably from the gearbox computer.
+- **Fixed:**
+  - Replies from all computers are now combined (warning light from any; a self-test is done only if every computer that runs it says so).
+  - AI prompt guardrails: don't list normal readings, the healthy O2 pattern, misfire noise thresholds, how to judge the battery test.
+  - The summary carries a pre-computed misfire verdict.
+  - Small models misread data more; Claude Sonnet is the recommended model.
+- Still to check: rerun after merging (self-test count should be ~7), a trip vs the odometer, and freeze frame when a code exists.
 
 ## Ideas not built yet
 

@@ -158,9 +158,31 @@ export class Elm327 {
     return Number.isFinite(value) ? value : null;
   }
 
+  /**
+   * Warning light, code count and self-test status. Several computers
+   * (engine, gearbox...) can each answer; combine them like a scan tool:
+   * the light is on if any says so, and a self-test is only done when every
+   * computer that runs it says it's done.
+   */
   async readMonitorStatus() {
-    const data = await this.readRaw(0x01);
-    return data ? decodeMonitorStatus(data) : null;
+    const lines = await this.command('0101');
+    if (findError(lines)) return null;
+    const replies = parseResponses(lines)
+      .filter((b) => b[0] === 0x41 && b[1] === 0x01 && b.length >= 3)
+      .map((b) => decodeMonitorStatus(b.slice(2)));
+    if (!replies.length) return null;
+    const byName = new Map();
+    for (const r of replies) {
+      for (const m of r.monitors) byName.set(m.name, (byName.get(m.name) ?? true) && m.complete);
+    }
+    const main = replies.reduce((a, b) => (b.monitors.length > a.monitors.length ? b : a));
+    return {
+      milOn: replies.some((r) => r.milOn),
+      dtcCount: replies.reduce((n, r) => n + r.dtcCount, 0),
+      diesel: main.diesel,
+      monitors: [...byName].map(([name, complete]) => ({ name, complete })),
+      ecus: replies.length,
+    };
   }
 
   /**

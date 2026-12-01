@@ -206,7 +206,9 @@ test('battery test: healthy, weak battery, not charging', async () => {
     results[scenario] = { r, a: assessBattery(r) };
   }
   assert.equal(results.healthy.a.status, 'Good');
-  assert.ok(results.healthy.r.crankMin >= 10 && results.healthy.r.charging >= 13.5);
+  assert.ok(results.healthy.r.crankTypical >= 10 && results.healthy.r.charging >= 13.5);
+  assert.ok(results.healthy.r.crankMin < results.healthy.r.crankTypical, 'brief inrush dip is lower than the sustained voltage');
+  assert.equal(results.healthy.r.ignitionOn, true);
   assert.equal(results.battery.a.status, 'Needs attention');
   assert.equal(results.battery.a.items.find((i) => i.key === 'crank').level, 'bad');
   assert.equal(results.charging.a.items.find((i) => i.key === 'charging').level, 'bad');
@@ -225,8 +227,8 @@ test('battery test: engine never started is not reported as "not charging"', asy
 });
 
 test('battery test result feeds the health check and rules', async () => {
-  const { summary } = await scan('healthy', {}, { batteryTest: { resting: 11.9, crankMin: 9.1, charging: 14.1 } });
-  assert.deepEqual(summary.battery_test, { resting_v: 11.9, cranking_min_v: 9.1, charging_v: 14.1 });
+  const { summary } = await scan('healthy', {}, { batteryTest: { resting: 11.7, ignitionOn: true, crankMin: 7.6, crankTypical: 8.6, charging: 14.1 } });
+  assert.deepEqual(summary.battery_test, { resting_v: 11.7, ignition_on_while_resting: true, cranking_v: 8.6, cranking_brief_dip_v: 7.6, charging_v: 14.1 });
   const r = ruleBasedReport(summary);
   assert.equal(r.status, 'Needs attention');
   assert.equal(r.likely_causes[0].cause, 'Weak battery');
@@ -237,4 +239,39 @@ test('driving scenario: summary reflects a moving car', async () => {
   assert.equal(summary.context.idling, false);
   assert.ok(summary.readings.speed_kmh.max > 60);
   assert.equal(ruleBasedReport(summary).status, 'Good');
+});
+
+test('battery assessment: a healthy battery is not flagged for the brief starter dip', () => {
+  // Real readings from a 2019 MG ZS that started normally: ignition on, 8.2 V brief dip.
+  const typical = assessBattery({ resting: 12.1, ignitionOn: true, crankMin: 8.2, crankTypical: 9.8, charging: 14.3 });
+  assert.equal(typical.status, 'Watch');
+  assert.equal(typical.items.find((i) => i.key === 'crank').level, 'good');
+  assert.match(typical.items.find((i) => i.key === 'crank').note, /dipped briefly to 8\.2 V/);
+  // Same resting voltage with the ignition off really is low
+  assert.equal(assessBattery({ resting: 12.1, ignitionOn: false }).items[0].level, 'bad');
+  // Only the brief dip was caught (slow dongle): treated as a rough guide, not a failure
+  const dipOnly = assessBattery({ resting: 12.5, crankMin: 8.2, charging: 14.3 });
+  assert.equal(dipOnly.status, 'Good');
+  // A sustained low cranking voltage is still flagged
+  assert.equal(assessBattery({ resting: 12.5, crankTypical: 8.7, charging: 14.3 }).status, 'Needs attention');
+});
+
+test('self-tests: replies from engine and gearbox computers are combined', async () => {
+  const sim = new SimulatedElm({ scenario: 'cleared', virtualTime: true, gearboxEcu: true });
+  const elm = new Elm327(sim);
+  await elm.init();
+  const st = await elm.readMonitorStatus();
+  assert.equal(st.ecus, 2);
+  assert.equal(st.monitors.length, 7, 'the gearbox reply must not hide the engine computer\'s self-tests');
+  assert.deepEqual(st.monitors.filter((m) => !m.complete).map((m) => m.name), ['catalyst', 'evaporative system', 'O2 sensor']);
+  // Warning light on if any computer says so
+  sim.scenario = { ...sim.scenario, milOn: true, stored: ['P0420'] };
+  assert.equal((await elm.readMonitorStatus()).milOn, true);
+});
+
+test('misfire counts carry a plain verdict for the AI', async () => {
+  const quiet = await scan('healthy');
+  assert.match(quiet.summary.misfire_counts.verdict, /^normal/);
+  const bad = await scan('misfire');
+  assert.equal(bad.summary.misfire_counts.verdict, 'cylinder 2 stands out');
 });

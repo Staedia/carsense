@@ -28,7 +28,7 @@ const defaults = {
   fuelPrice: null,
   currency: '$',
   duration: 60,
-  vehicle: { make: 'MG', model: 'ZS', year: 2019, fuel: 'petrol' },
+  vehicle: { make: 'MG', model: 'ZS', year: 2019, fuel: 'petrol', engineL: 1.5 },
 };
 function loadSettings() {
   try {
@@ -105,11 +105,24 @@ const DETAIL_GAUGES = [
 ];
 
 // Extra PIDs fuel economy needs: air flow, speed, target mix, fuel rate.
-const FUEL_PIDS = [0x10, 0x0d, 0x44, 0x5e];
+// Air flow (or intake pressure + rpm + intake temp when there's no air flow sensor), speed, target mix, fuel rate.
+const FUEL_PIDS = [0x10, 0x0b, 0x0c, 0x0f, 0x0d, 0x44, 0x5e];
 
 let fuel = new FuelTracker();
 let lastValues = {};
 const engineOn = () => (lastValues.rpm == null ? null : lastValues.rpm > 300);
+
+// Where fuel use comes from on this car: 'rate' (car reports it), 'maf'
+// (air flow sensor), 'map' (estimated from intake pressure), or null.
+function fuelSource() {
+  if (!elm) return null;
+  if (elm.supports(0x5e)) return 'rate';
+  if (settings.vehicle.fuel === 'diesel') return null;
+  if (elm.supports(0x10)) return 'maf';
+  if (elm.supports(0x0b) && elm.supports(0x0c) && Number(settings.vehicle.engineL) > 0) return 'map';
+  return null;
+}
+const engineL = () => (Number(settings.vehicle.engineL) > 0 ? Number(settings.vehicle.engineL) : null);
 
 function visibleGauges() {
   const list = $('liveAll').checked ? [...SIMPLE_GAUGES, ...DETAIL_GAUGES] : SIMPLE_GAUGES;
@@ -117,7 +130,7 @@ function visibleGauges() {
 }
 function gaugeAvailable(g) {
   if (!elm) return true;
-  if (g.id === 'fuel_economy') return elm.supports(0x5e) || (elm.supports(0x10) && settings.vehicle.fuel !== 'diesel');
+  if (g.id === 'fuel_economy') return fuelSource() != null;
   return g.pids.every((p) => elm.supports(p));
 }
 function livePids() {
@@ -140,8 +153,9 @@ function buildGauges() {
     .filter((g) => !gaugeAvailable(g)).map((g) => g.label.toLowerCase());
   const notes = [];
   if (missing.length) notes.push(`Your car doesn't report: ${missing.join(', ')}.`);
-  if (shown.some((g) => g.id === 'fuel_economy') && !elm?.supports(0x5e)) {
-    notes.push('Fuel use is estimated from the air flow sensor, so treat it as a guide (within about 10%).');
+  if (shown.some((g) => g.id === 'fuel_economy')) {
+    if (fuelSource() === 'maf') notes.push('Fuel use is estimated from the air flow sensor, so treat it as a guide (within about 10%).');
+    if (fuelSource() === 'map') notes.push(`Your car has no air flow sensor, so fuel use is estimated from intake pressure and your ${engineL()} L engine size (Settings). Treat it as a guide (within about 15%).`);
   }
   $('liveNote').textContent = notes.join(' ');
   $('liveNote').hidden = !notes.length;
@@ -171,7 +185,7 @@ function updateGauge(key, value, _pid, track = true) {
     if (g.id === 'battery' && key === 'adapter_voltage_v' && lastValues.module_voltage_v != null) continue;
     setGauge(g.id, `${esc(g.fmt(value))}<span class="g-unit">${esc(g.unit)}</span>`, g.sub?.(value), g.level?.(value));
   }
-  if (track && (key === 'maf_gps' || key === 'fuel_rate_lph')) renderFuelGauge();
+  if (track && (key === 'maf_gps' || key === 'fuel_rate_lph' || key === 'intake_map_kpa')) renderFuelGauge();
 }
 
 function renderFuelGauge() {
@@ -229,7 +243,7 @@ async function startSession(newTransport, label) {
   const proto = info.isCan ? 'CAN' : `protocol ${info.protocol}`;
   setStatus(`${label} · ${proto} · ${info.supported.length} sensors`, 'on');
   lastValues = {};
-  fuel = new FuelTracker({ fuel: settings.vehicle.fuel });
+  fuel = new FuelTracker({ fuel: settings.vehicle.fuel, displacementL: engineL() });
   batteryResult = null;
   $('battResult').innerHTML = '';
   setConnectedUI(true);
@@ -362,7 +376,7 @@ async function keepAwake(on) {
 
 async function startTrip() {
   showError('');
-  trip = new TripRecorder({ fuel: settings.vehicle.fuel });
+  trip = new TripRecorder({ fuel: settings.vehicle.fuel, displacementL: engineL() });
   $('tripBtn').textContent = 'End trip';
   $('tripBtn').classList.add('primary');
   $('tripStrip').hidden = false;
@@ -714,6 +728,7 @@ function openSettings() {
   $('vModel').value = settings.vehicle.model;
   $('vYear').value = settings.vehicle.year;
   $('vFuel').value = settings.vehicle.fuel;
+  $('vEngine').value = settings.vehicle.engineL ?? '';
   $('fuelUnit').value = settings.fuelUnit;
   $('fuelPrice').value = settings.fuelPrice ?? '';
   $('currency').value = settings.currency ?? '';
@@ -740,6 +755,7 @@ function applySettings() {
       model: $('vModel').value.trim() || 'Unknown',
       year: Number($('vYear').value) || null,
       fuel: $('vFuel').value,
+      engineL: Number($('vEngine').value) > 0 ? Number($('vEngine').value) : null,
     },
   };
   saveSettings();
@@ -747,6 +763,7 @@ function applySettings() {
   renderTrips();
   if (elm) {
     fuel.canEstimate = settings.vehicle.fuel !== 'diesel';
+    fuel.displacementL = engineL();
     buildGauges();
   }
 }
