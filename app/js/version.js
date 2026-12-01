@@ -4,7 +4,7 @@
 // here AND in app/version.json (npm test checks they match). The app compares
 // this with version.json on the server to spot that a newer version exists.
 
-export const VERSION = '2026-12-01.9';
+export const VERSION = '2026-12-01.11';
 
 // Files to refresh when updating, so no stale copy is left in the browser cache.
 export const APP_FILES = [

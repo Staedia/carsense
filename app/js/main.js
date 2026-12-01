@@ -577,7 +577,7 @@ function renderStatus(a, g, history) {
       ? 'Trends: shown for your real car (history isn\'t saved in demo mode).'
       : `Trends: nothing worrying${history.length > 1 ? ` (${history.length} checks saved)` : '. They build up as you connect over the next week or two'}.`}</p>`;
   const codesRow = a.rows.find((r) => r.codes);
-  const details = g.parts.length ? `<details class="info"><summary>Self-test details (raw values and limits)</summary>
+  const details = g.parts.length ? `<details class="info"><summary>Show the self-test values</summary>
       <ul class="plain small">${g.parts.flatMap((p) => p.details.map((d) => `<li>${esc(testDetailText(d))}</li>`)).join('')}</ul>
       <p class="note">These are the engine computer's own test results, with the limits it uses itself. Outside its limits means failing. "Near the limit" is only shown when it's clear which side is the problem (a single limit, or a standard test with a known meaning) and 85% or more of the room to that limit is used. Values sitting exactly on a limit are thresholds or defaults the car reports, not measurements, so they aren't judged.</p>
     </details>` : '';
@@ -614,7 +614,7 @@ function saveKnownModules(list) {
 function renderModulesIntro() {
   const known = knownModules();
   $('modulesRediscoverWrap').hidden = !known?.length;
-  $('modulesBtn').textContent = known?.length ? `Scan all modules (${known.length} known)` : 'Scan all modules';
+  $('modulesBtn').textContent = 'Check for fault codes';
 }
 
 async function runModules() {
@@ -681,8 +681,8 @@ function renderModules(scan, tab = 'current') {
   const status = current.some((c) => c.state === 'active' || c.warningLight) ? 'Needs attention' : current.length ? 'Watch' : 'Good';
   const icon = { Good: '●', Watch: '▲', 'Needs attention': '■' }[status];
   const headline = current.length
-    ? `${current.length} current code${current.length > 1 ? 's' : ''} in ${withCurrent.length} module${withCurrent.length > 1 ? 's' : ''}.`
-    : 'No current codes in any module.';
+    ? `${current.length} current code${current.length > 1 ? 's' : ''} in ${withCurrent.length} system${withCurrent.length > 1 ? 's' : ''}.`
+    : 'No current fault codes in any system.';
 
   const tabBtn = (id, label) => `<button class="tab${tab === id ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === id}" data-tab="${id}">${label}</button>`;
   const currentHtml = `
@@ -705,7 +705,7 @@ function renderModules(scan, tab = 'current') {
       <button class="btn" type="button" id="modulesCopy">Copy full list</button>
       <button class="btn" type="button" id="modulesSave">Download</button>
     </div>
-    <p class="note">${scan.modules.length} modules checked${scan.discovered ? ' (found this time and remembered for next time)' : ''}. Current codes are included in your next health check. CarSense only reads codes; it can't clear them.</p>`;
+    <p class="note">${scan.modules.length} systems checked${scan.discovered ? ' (found this time and remembered for next time)' : ''}. Current codes are included in your next health check. CarSense only reads codes; it can't clear them.</p>`;
   $('modulesResult').querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => renderModules(scan, b.dataset.tab)));
   const text = moduleScanText(scan);
   $('modulesCopy').addEventListener('click', async () => {

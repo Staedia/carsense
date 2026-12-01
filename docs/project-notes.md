@@ -301,6 +301,15 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
 - **Result:** Home ~1.7 screens connected, Tools ~1.3, everything one tap away.
 - README screenshots regenerated (Car status replaces code lookup in the table).
 
+### 1 Dec 2026: clearer labels (version 2026-12-01.11)
+- The owner found the ⓘ "More about this" expanders not obviously tappable, and "Scan all modules" too technical.
+- **Expanders:** now an accent-coloured text row with a chevron that flips when opened ("How this test works ⌄"), placed **below** the main button so the action comes first. The same chevron is used on the folded "N more checks OK" row and the Advanced section.
+- **Renamed:**
+  - "Scan all modules" is now **"Check all systems"**, with the button **"Check for fault codes"** and the description "Looks for fault codes in the engine, gearbox, ABS, airbags, body and more". The details explain that the car has several computers (modules) and that mechanics call this a full module scan.
+  - User-facing results say "systems"; individual module labels still show their address/part number.
+  - "Trouble code" is now **"fault code"** in user-facing text (Car status, the lookup title, results).
+  - Other expander labels: "How this test works", "How this check works", "What's in this report", "Show the self-test values", "Add symptoms or change the sample time".
+
 ## Ideas not built yet
 
 - Used-car check report: one tap, printable/shareable
