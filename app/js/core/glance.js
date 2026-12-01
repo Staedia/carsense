@@ -65,7 +65,7 @@ export function assessGlance(g) {
     rows.push({
       key: 'codes', level: g.mil ? 'watch' : 'good', label: 'Warning light & codes',
       value: g.mil ? 'Light on' : 'All clear',
-      note: g.mil ? 'The warning light is on but no codes were returned. Run a health check.' : 'No warning light and no trouble codes.',
+      note: g.mil ? 'The warning light is on but no fault codes were returned. Run a health check.' : 'No warning light and no fault codes.',
     });
   } else {
     const worst = all.map((c) => explainDtc(c.code)?.family?.severity).includes('stop');
@@ -73,7 +73,7 @@ export function assessGlance(g) {
     rows.push({
       key: 'codes', level, label: 'Warning light & codes',
       value: `${all.length} code${all.length > 1 ? 's' : ''}`,
-      note: all.map((c) => `${c.code} (${c.computer})${g.codes.pending.includes(c) ? ', pending' : ''}: ${explainDtc(c.code)?.title || 'trouble code'}`).join('. ') + '.',
+      note: all.map((c) => `${c.code} (${c.computer})${g.codes.pending.includes(c) ? ', pending' : ''}: ${explainDtc(c.code)?.title || 'fault code'}`).join('. ') + '.',
       codes: all,
     });
   }

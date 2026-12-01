@@ -219,10 +219,10 @@ export async function runModuleScan(elm, {
     let modules = known;
     const discovered = !modules?.length;
     if (discovered) {
-      onStage('Finding the modules in your car (about 30 seconds, first time only)');
+      onStage('Finding the systems in your car (about 30 seconds, first time only)');
       modules = await discoverModules(send, { onProgress: (p) => onProgress(p * 0.8) });
     }
-    onStage('Reading trouble codes from each module');
+    onStage('Reading fault codes from each system');
     const out = [];
     for (let i = 0; i < modules.length; i++) {
       const m = modules[i];
