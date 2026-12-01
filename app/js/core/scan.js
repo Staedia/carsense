@@ -8,6 +8,8 @@ import { PIDS, defByKey } from './pids.js';
 import { describeDtc } from './dtc.js';
 import { freezeFrameSummary } from './freeze-frame.js';
 import { misfireOutlier } from './rules.js';
+import { summarizeTestResults } from './selftests.js';
+import { selfTestSummary } from './glance.js';
 
 // Live sensors worth polling on a petrol engine, most useful first.
 export const LIVE_PIDS = [
@@ -95,7 +97,7 @@ function switches(points) {
 }
 
 export function summarize({
-  vehicle, vin, monitor, stored, pending, once, live, misfire, batteryTest, freezeFrame, userNote,
+  vehicle, vin, monitor, stored, pending, once, live, misfire, batteryTest, freezeFrame, testParts, userNote,
 }) {
   const readings = {};
   for (const [key, points] of Object.entries(live.series)) {
@@ -146,6 +148,7 @@ export function summarize({
     emissions_self_tests: selfTests || null,
   };
   if (freezeFrame) out.freeze_frame = freezeFrameSummary(freezeFrame);
+  if (testParts?.length) out.self_test_results = selfTestSummary(testParts);
   if (misfire) {
     out.misfire_counts = {
       // index 0 = cylinder 1
@@ -182,8 +185,9 @@ export async function runHealthCheck(elm, {
   const vin = await elm.readVin().catch(() => null);
   const freezeFrame = stored.length || pending.length ? await elm.readFreezeFrame().catch(() => null) : null;
 
-  onStage?.('Reading misfire counters');
+  onStage?.("Reading the car's own test results");
   const misfire = await elm.readMisfireCounts().catch(() => null);
+  const testParts = summarizeTestResults(await elm.readTestResults().catch(() => []));
 
   const once = {};
   for (const pid of ONCE_PIDS) {
@@ -199,6 +203,6 @@ export async function runHealthCheck(elm, {
     throw new Error('No live data came back from the car. Is the engine running?');
   }
   return summarize({
-    vehicle, vin, monitor, stored, pending, once, live, misfire, batteryTest, freezeFrame, userNote,
+    vehicle, vin, monitor, stored, pending, once, live, misfire, batteryTest, freezeFrame, testParts, userNote,
   });
 }

@@ -215,9 +215,25 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
 - **Safety:** a forum post says requests to the BCM (740) set off the alarm on UK/EU-spec MGs. The module scan checkbox now warns about this; it stays opt-in. Waiting on whether the owner's (likely AU-spec) car reacted.
 - First use of `npm run release`: version 2026-12-01.4.
 
+### 1 Dec 2026: Car status at a glance + health history (version 2026-12-01.5)
+- The owner wanted the feature most people would use, built from the capability report's discoveries. No remote control is possible: Bluetooth range only, the car must be on, and the app is read-only.
+- **New "Car status" card,** shown automatically a few seconds after connecting (about 40 requests), with a **Refresh** link. Traffic-light rows:
+  - **Warning light & codes:** from every computer, labelled "(engine)" or "(gearbox)", with tap-to-expand explanations.
+  - **Battery:** charging bands when running; resting bands (allowing for ignition on) when off.
+  - **Engine warm-up:** from PID 03 fuel system status (open loop = warming up, closed loop = ready, fault states flagged); coolant as a fallback.
+  - **Car's self-tests:** n of m done, plus time and km since codes were cleared (new PID 4E).
+  - **Early warnings:** one row per part from **Mode 06 test results** judged against the car's own limits (`selftests.js`). Ratio 0 = far from the limit, 1 = at it; ≥ 0.85 = "near its limit", outside the limits = "failing". Handles upper-only, lower-only and two-sided limits and signed values. Tests without limits or not yet run are ignored. Misfire MIDs are left to the counters.
+- **Health history (`history.js`):** a small snapshot per connection (battery, running, coolant, part ratios) in localStorage `carsense.history.v1`, per car (VIN prefix). **Never saved in demo mode.** Snapshots within 20 minutes replace each other; capped at 400.
+- **Trends** (last 90 days, at least 3 points over at least 7 days; oldest third vs newest third):
+  - resting battery down ≥ 0.15 V
+  - charging voltage down ≥ 0.3 V
+  - a part's ratio up ≥ 0.15
+- The health check summary has `self_test_results`; offline rules add an "early warning" or "failing its self-test" finding; the AI prompt explains them.
+- New demo cars: "Just started (cold engine)" and "Ageing catalyst (early warning)". The simulator reports MG-like Mode 06 tests (O2, catalyst, VVT ×2, heaters) with limits.
+- **To check on the real MG:** what the early-warning rows show (real Mode 06 values and limits), and whether the warm-up row tracks the drive.
+
 ## Ideas not built yet
 
-- Health history and trends: save each check, chart fuel trims / battery / misfires over weeks
 - Used-car check report: one tap, printable/shareable
 - Guided tests: thermostat (warm-up time), vacuum leak (trims at idle vs 2,500 rpm), O2 sensor response
 - Alerts while driving (overheating, not charging, new code)

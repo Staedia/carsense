@@ -17,6 +17,8 @@ import { describeFreezeFrame } from './core/freeze-frame.js';
 import { TripRecorder, tripCost, tripTotals, tripsCsv } from './core/trip.js';
 import { runCapabilityReport, capabilityText } from './core/capability.js';
 import { VERSION, latestVersion, updateNow } from './version.js';
+import { runGlance, assessGlance } from './core/glance.js';
+import { snapshotFromGlance, addSnapshot, trends } from './core/history.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -59,6 +61,7 @@ let trip = null; // TripRecorder while a trip is being logged
 let tripTimer = null;
 let wakeLock = null;
 let capAbort = null;
+let statusRunning = false;
 let capReportText = '';
 
 // ---------- gauges ----------
@@ -222,6 +225,7 @@ function setConnectedUI(connected) {
   $('disconnectBtn').hidden = !connected;
   $('liveCard').hidden = !connected;
   $('batteryCard').hidden = !connected;
+  $('statusCard').hidden = !connected;
   $('capCard').hidden = !connected;
   renderTrips();
   $('checkCard').hidden = !connected;
@@ -255,6 +259,7 @@ async function startSession(newTransport, label) {
   buildGauges();
   vin = await elm.readVin().catch(() => null);
   renderVehicle();
+  await runStatus();
 }
 
 async function connectDongle() {
@@ -479,6 +484,63 @@ function exportTrips() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// ---------- car status at a glance ----------
+const HISTORY_KEY = 'carsense.history.v1';
+// History is per car (first 11 VIN characters), and never saved in demo mode.
+const historyKey = () => (vin ? vin.slice(0, 11) : 'car');
+function loadHistory() {
+  try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '{}'); } catch { return {}; }
+}
+function saveHistory(all) {
+  try { localStorage.setItem(HISTORY_KEY, JSON.stringify(all)); } catch { /* storage full or blocked */ }
+}
+
+async function runStatus() {
+  if (!elm || statusRunning) return;
+  statusRunning = true;
+  await stopLive();
+  setBusy(true);
+  $('statusBody').innerHTML = '<p class="hint" id="statusStage">Checking your car…</p>';
+  try {
+    const g = await runGlance(elm, { onStage: (t) => { const el = $('statusStage'); if (el) el.textContent = `${t}…`; } });
+    let list = [];
+    if (mode === 'ble') {
+      const all = loadHistory();
+      list = addSnapshot(all[historyKey()] || [], snapshotFromGlance(g));
+      all[historyKey()] = list;
+      saveHistory(all);
+    }
+    renderStatus(assessGlance(g), g, list);
+  } catch (e) {
+    $('statusBody').innerHTML = `<p class="note">Couldn't check the car: ${esc(e.message)}</p>`;
+  } finally {
+    statusRunning = false;
+    setBusy(false);
+  }
+}
+
+function renderStatus(a, g, history) {
+  const icon = { Good: '●', Watch: '▲', 'Needs attention': '■' }[a.status];
+  const t = trends(history);
+  const days = history.length ? Math.round((Date.now() - history[0].at) / 86400000) : 0;
+  const trendHtml = mode === 'demo'
+    ? '<p class="note">Demo mode: history isn\'t saved, so trends only appear for your real car.</p>'
+    : t.length
+      ? resultList(t.map((x) => ({ level: x.level, label: 'Trend', value: '', note: x.text })))
+      : `<p class="note">No worrying trends. CarSense saves a small snapshot each time you connect${history.length ? ` (${history.length} saved over ${days} day${days === 1 ? '' : 's'})` : ''}; slow changes, like a weakening battery, show up here after a week or two.</p>`;
+  const codesRow = a.rows.find((r) => r.codes);
+  $('statusBody').innerHTML = `
+    <div class="report-head flush">
+      <span class="badge ${esc(a.status.split(' ')[0])}">${icon} ${esc(a.status)}</span>
+      <div class="headline">${esc(a.headline)}</div>
+    </div>
+    ${resultList(a.rows)}
+    ${codesRow ? `<h3 class="sub">Codes <span class="muted">(tap for details)</span></h3>${codesRow.codes.map((c) => codeDetails(c.code, { pending: g.codes.pending.includes(c) })).join('')}` : ''}
+    <h3 class="sub">Trends</h3>
+    ${trendHtml}
+    <p class="note">Checked ${new Date(g.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. For a full diagnosis, run the health check below.</p>`;
+}
+
 // ---------- capability report ----------
 async function runCapability() {
   showError('');
@@ -631,7 +693,7 @@ async function runCheck() {
 }
 
 function setBusy(busy) {
-  for (const id of ['checkBtn', 'liveBtn', 'battBtn', 'capBtn', 'tripBtn']) $(id).disabled = busy;
+  for (const id of ['checkBtn', 'liveBtn', 'battBtn', 'capBtn', 'tripBtn', 'statusRefresh']) $(id).disabled = busy;
 }
 
 // ---------- battery test ----------
@@ -902,6 +964,7 @@ function init() {
   checkForUpdate();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
   $('capBtn').addEventListener('click', runCapability);
+  $('statusRefresh').addEventListener('click', runStatus);
   $('capCancel').addEventListener('click', () => capAbort?.abort());
   $('aboutBtn').addEventListener('click', () => $('about').showModal());
   $('wipeData').addEventListener('click', () => {
