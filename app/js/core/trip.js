@@ -9,9 +9,9 @@ import { FuelTracker } from './fuel.js';
 const MAX_GAP_SEC = 10; // a longer gap means polling stopped (app in background etc.)
 
 export class TripRecorder {
-  constructor({ fuel = 'petrol', startedAt = Date.now() } = {}) {
+  constructor({ fuel = 'petrol', displacementL = null, startedAt = Date.now() } = {}) {
     this.startedAt = startedAt;
-    this.fuel = new FuelTracker({ fuel });
+    this.fuel = new FuelTracker({ fuel, displacementL });
     this.km = 0;
     this.movingSec = 0;
     this.idleSec = 0;

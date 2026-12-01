@@ -15,6 +15,19 @@ const PETROL_G_PER_L = 745;
 const WINDOW_SEC = 5; // smoothing for the "right now" figure
 const MAX_GAP_SEC = 5; // ignore gaps longer than this (paused polling etc.)
 
+/**
+ * Mass air flow (g/s) estimated from intake manifold pressure, for engines
+ * without an air flow sensor (the "speed-density" method): the air that fits
+ * in the cylinders at that pressure and temperature, times how often they
+ * fill. VE (volumetric efficiency) of ~85% is typical for a modern petrol
+ * engine at part throttle. Good to about ±15%.
+ */
+export function mafFromMap(mapKpa, rpm, iatC = 25, displacementL = 1.5, ve = 0.85) {
+  const kelvin = iatC + 273.15;
+  const airDensityPerL = (mapKpa * 28.97) / (8.314 * kelvin); // g of air per litre at that pressure
+  return airDensityPerL * displacementL * ve * (rpm / 120); // four-stroke: each cylinder fills every 2 revs
+}
+
 /** Litres per hour from mass air flow (g/s), for a petrol engine. */
 export function litresPerHourFromMaf(mafGps, lambda = 1) {
   const afr = STOICH_AFR * (lambda > 0.5 && lambda < 2 ? lambda : 1);
@@ -34,8 +47,9 @@ export const FUEL_UNITS = {
  *   f.update('maf_gps', 12.3, tSeconds) ... f.current()
  */
 export class FuelTracker {
-  constructor({ fuel = 'petrol' } = {}) {
+  constructor({ fuel = 'petrol', displacementL = null } = {}) {
     this.canEstimate = fuel !== 'diesel';
+    this.displacementL = displacementL;
     this.reset();
   }
 
@@ -52,13 +66,19 @@ export class FuelTracker {
     if (this.canEstimate && this.last.maf_gps != null) {
       return litresPerHourFromMaf(this.last.maf_gps, this.last.commanded_lambda);
     }
+    // No air flow sensor: estimate it from intake pressure, rpm and engine size.
+    if (this.canEstimate && this.displacementL > 0 && this.last.intake_map_kpa != null && this.last.rpm != null) {
+      const maf = mafFromMap(this.last.intake_map_kpa, this.last.rpm, this.last.intake_air_temp_c ?? 25, this.displacementL);
+      return litresPerHourFromMaf(maf, this.last.commanded_lambda);
+    }
     return null;
   }
 
   /** key: a reading key; t: time in seconds. Integrates on each air-flow or fuel-rate reading. */
   update(key, value, t) {
     this.last[key] = value;
-    const driver = this.last.fuel_rate_lph != null ? 'fuel_rate_lph' : 'maf_gps';
+    const driver = this.last.fuel_rate_lph != null ? 'fuel_rate_lph'
+      : this.last.maf_gps != null ? 'maf_gps' : 'intake_map_kpa';
     if (key !== driver) return;
     const lph = this._rateLph();
     if (lph == null) return;

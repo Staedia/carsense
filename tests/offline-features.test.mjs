@@ -168,3 +168,26 @@ test('trip cost, totals and CSV', () => {
   assert.equal(csv[1], '2026-11-25T08:00:00.000Z,20,15,45,80,2,1.2,8,2.34,1.95');
   assert.equal(csv[2], '2026-11-25T17:00:00.000Z,10,5,30,60,0,,,,');
 });
+
+test('fuel from intake pressure, for engines without an air flow sensor', async () => {
+  const { mafFromMap, litresPerHourFromMaf, FuelTracker } = await import('../app/js/core/fuel.js');
+  // Real idle readings from a 2019 MG ZS 1.5: 800 rpm, 34 kPa, 28°C intake air
+  const idle = litresPerHourFromMaf(mafFromMap(34, 800, 28, 1.5));
+  assert.ok(idle > 0.8 && idle < 1.4, `idle ${idle} L/h`);
+  // More pressure, more revs, more fuel
+  assert.ok(mafFromMap(70, 3000, 25, 1.5) > mafFromMap(34, 800, 25, 1.5) * 5);
+
+  // Tracker uses intake pressure when there's no air flow reading
+  const f = new FuelTracker({ fuel: 'petrol', displacementL: 1.5 });
+  for (let t = 0; t <= 30; t++) {
+    f.update('speed_kmh', 100, t); f.update('rpm', 2200, t); f.update('intake_air_temp_c', 25, t);
+    f.update('intake_map_kpa', 62, t);
+  }
+  const now = f.current();
+  assert.equal(now.moving, true);
+  assert.ok(now.l100km > 4 && now.l100km < 8, `cruise ${now.l100km} L/100 km`);
+  // Without an engine size it can't estimate
+  const g = new FuelTracker({ fuel: 'petrol' });
+  g.update('rpm', 800, 0); g.update('intake_map_kpa', 34, 0);
+  assert.equal(g.current(), null);
+});

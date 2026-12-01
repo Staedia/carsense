@@ -158,7 +158,10 @@ export function ruleBasedReport(summary) {
   // Battery test results, if the driver ran one this session.
   const bt = summary.battery_test;
   if (bt) {
-    const a = assessBattery({ resting: bt.resting_v, crankMin: bt.cranking_min_v, charging: bt.charging_v });
+    const a = assessBattery({
+      resting: bt.resting_v, ignitionOn: bt.ignition_on_while_resting, crankTypical: bt.cranking_v,
+      crankMin: bt.cranking_brief_dip_v, charging: bt.charging_v,
+    });
     const bad = a.items.filter((i) => i.level === 'bad' || i.level === 'watch');
     const alreadyCharging = findings.some((f) => f.codes.includes('P0562'));
     const batteryItems = bad.filter((i) => i.key !== 'charging' || !alreadyCharging);

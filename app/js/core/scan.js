@@ -155,7 +155,9 @@ export function summarize({
   if (batteryTest) {
     out.battery_test = {
       resting_v: batteryTest.resting,
-      cranking_min_v: batteryTest.crankMin,
+      ignition_on_while_resting: Boolean(batteryTest.ignitionOn),
+      cranking_v: batteryTest.crankTypical ?? null,
+      cranking_brief_dip_v: batteryTest.crankMin,
       charging_v: batteryTest.charging,
     };
   }

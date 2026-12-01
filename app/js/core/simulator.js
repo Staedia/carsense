@@ -65,7 +65,7 @@ const BASE_EXTRAS = {
   freezeFrame: null, // { code, values } saved when a code set
   incomplete: [], // readiness monitors not finished yet
   misfire: { recent: [0, 1, 0, 0], avg10: [0, 0, 0, 0] },
-  battery: { rest: 12.45, crankMin: 10.3 }, // ignition on, engine off
+  battery: { rest: 12.45, crankMin: 10.3 }, // ignition on, engine off; crankMin = sustained cranking voltage
 };
 
 export const SCENARIOS = {
@@ -140,7 +140,7 @@ export const SCENARIOS = {
     label: 'Weak battery',
     description: 'Engine runs fine, but the battery is tired. Run the battery test to see it.',
     stored: [], pending: [], milOn: false,
-    battery: { rest: 11.95, crankMin: 8.9 },
+    battery: { rest: 11.8, crankMin: 8.4 },
     signals: {},
   },
   cleared: {
@@ -240,8 +240,10 @@ export class SimulatedElm {
       const { rest, crankMin } = this.scenario.battery;
       if (this.crankAt != null) {
         const tc = this._t() - this.crankAt;
-        // Starter motor pulls the voltage down hard, with ripple.
-        return tc < 0.1 ? rest - 0.2 : crankMin + Math.abs(noise(0.25));
+        // Starter motor inrush: a brief deep dip, then a steadier sag with ripple.
+        if (tc < 0.1) return rest - 0.2;
+        if (tc < 0.22) return crankMin - 1.1 + Math.abs(noise(0.1));
+        return crankMin + Math.abs(noise(0.25));
       }
       if (!this.engineRunning) return rest + noise(0.02);
     }
