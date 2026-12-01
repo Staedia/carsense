@@ -154,6 +154,29 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
 - **Decision:** CarSense stays read-only. Controlling windows etc. needs maker-specific commands, often a security unlock, and can bypass anti-pinch protection, so it won't be added. The report only shows whether modules are reachable.
 - **Waiting for:** the owner's report from the MG ZS. Key questions it answers: dongle reading speed (affects the battery test), which other modules answer, whether there's a gateway, and the Mode 06 tests available.
 
+### 1 Dec 2026: MG ZS capability report results
+- **Dongle:** ELM327 v2.3, CAN 11-bit 500k (protocol 6). About 77 ms per engine reading (engine and gearbox both reply), 34 ms per ATRV, so ~29 voltage readings/s, which is plenty for the battery test.
+- **Computers answering standard OBD:** 7E8 engine ("1.5VCT", "ECM-Engine Control"), 7E9 gearbox ("TCM-TransmisCtrl"). The gearbox answers PIDs 01, 05, 0C, 0D too, and usually first.
+- **Mode 01 (26):** 01, 03, 04, 05, 06, 07, 0B, 0C, 0D, 0E, 0F, 11, 13, 14, 15, 1C, 21, 2E, 30, 31, 42, 45, 46, 47, 4C, 4E.
+  - No MAF (10), fuel level (2F), oil temp (5C), lambda (44), catalyst temp (3C) or fuel rate (5E).
+- **Not shown in CarSense yet (candidates):**
+  - 03 fuel system status (open/closed loop)
+  - 1C OBD standard
+  - 2E commanded evap purge
+  - 45/47/4C throttle details
+  - 4E time since codes cleared (useful for used-car checks)
+- **Codes:** stored and pending from engine and gearbox. Permanent (0A): no reply (normal outside the US).
+- **Freeze frame:** the engine saves 12 values; the gearbox only 4.
+- **Mode 06 (11 tests):** O2 B1S1/B1S2, catalyst B1, VVT B1/B2, O2 heaters B1S1/B1S2, misfire counters cylinders 1–4.
+- **Mode 09:** VIN, calibration IDs, CVN, in-use performance counters, computer names.
+- **Other modules: 8 answer, no security gateway.** Addresses 720, 721, 724, 730, 740, 750, 760, 761. All declined the F197 name request in the default session.
+- **Bugs found and fixed:**
+  - Engine and gearbox multi-frame replies interleave with headers off ("ECMITCM-Engine Co"). The same could scramble trouble codes or hide the engine's freeze frame behind the gearbox's empty one.
+  - Fix: codes, freeze frame, VIN and Mode 09 are read with CAN headers on (ATH1) for that request, and each computer's ISO-TP message is reassembled separately (`parseHeaderedResponses`, `Elm327.requestAll`).
+  - The freeze frame now prefers the engine (7E8) and reads values from the computer that stored it.
+- **Module identification** now also tries part number (F187), supplier (F18A), hardware number (F191) and software version (F195).
+- The simulator models this car: the gearbox answers first, replies interleave, and modules mostly give part numbers rather than names.
+
 ## Ideas not built yet
 
 - Health history and trends: save each check, chart fuel trims / battery / misfires over weeks

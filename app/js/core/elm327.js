@@ -70,6 +70,42 @@ export function parseResponses(lines) {
   return lines.map(strip).filter(isHex).map(toBytes);
 }
 
+/**
+ * Parse replies printed with CAN headers on (ATH1), reassembling each
+ * computer's multi-frame (ISO-TP) messages separately. Needed when two
+ * computers answer at once: without headers their frames interleave and
+ * can't be told apart.
+ *   "7E8 10 13 49 04 01 55 37 31"   first frame (total length 0x013)
+ *   "7E8 21 ..."                     consecutive frames
+ *   "7E9 06 41 00 88 18 00 01"       single frame
+ * Returns [{ id: '7E8', bytes: [...] }, ...] in order of first arrival.
+ */
+export function parseHeaderedResponses(lines, is29bit = false) {
+  const idLen = is29bit ? 8 : 3;
+  const open = new Map(); // id -> { len, bytes }
+  const out = [];
+  for (const line of lines) {
+    const hex = strip(line);
+    if (!/^[0-9A-F]+$/.test(hex) || hex.length < idLen + 2) continue;
+    const id = hex.slice(0, idLen);
+    const b = toBytes(hex.slice(idLen).length % 2 ? hex.slice(idLen, -1) : hex.slice(idLen));
+    const kind = b[0] >> 4;
+    if (kind === 0) {
+      out.push({ id, bytes: b.slice(1, 1 + (b[0] & 0x0f)) });
+    } else if (kind === 1) {
+      const len = ((b[0] & 0x0f) << 8) | b[1];
+      const msg = { id, len, bytes: b.slice(2) };
+      open.set(id, msg);
+      out.push(msg);
+    } else if (kind === 2 && open.has(id)) {
+      const msg = open.get(id);
+      msg.bytes.push(...b.slice(1));
+      if (msg.bytes.length >= msg.len) open.delete(id);
+    }
+  }
+  return out.map(({ id, len, bytes }) => ({ id, bytes: len ? bytes.slice(0, len) : bytes }));
+}
+
 export class Elm327 {
   constructor(transport, { log } = {}) {
     this.transport = transport;
@@ -134,6 +170,30 @@ export class Elm327 {
         }
       }
     }
+  }
+
+  get is29bit() {
+    return ['7', '9'].includes(String(this.protocol));
+  }
+
+  /**
+   * Send a request and return every computer's reply, labelled:
+   * [{ id: '7E8', bytes: [...] }]. On CAN cars this switches headers on for
+   * the one request so replies from several computers can't get mixed up.
+   */
+  async requestAll(cmd, timeoutMs = 5000) {
+    if (!this.isCan) {
+      const lines = await this.command(cmd, timeoutMs);
+      return findError(lines) ? [] : parseResponses(lines).map((bytes) => ({ id: null, bytes }));
+    }
+    await this.command('ATH1', 2000);
+    let lines;
+    try {
+      lines = await this.command(cmd, timeoutMs);
+    } finally {
+      await this.command('ATH0', 2000);
+    }
+    return findError(lines) ? [] : parseHeaderedResponses(lines, this.is29bit);
   }
 
   supports(pid) {
@@ -242,19 +302,23 @@ export class Elm327 {
    */
   async readFreezeFrame() {
     // Mode 02 replies echo the PID and frame number: 42 <pid> 00 <data>.
-    const read = async (pid) => {
-      const lines = await this.command(`02${hex2(pid)}00`, 3000);
-      if (findError(lines)) return null;
-      for (const bytes of parseResponses(lines)) {
-        if (bytes[0] === 0x42 && bytes[1] === pid) return bytes.length >= 4 && bytes[2] === 0x00 ? bytes.slice(3) : bytes.slice(2);
-      }
-      return null;
+    // Several computers (engine, gearbox) may answer; each has its own frame.
+    const readAll = async (pid) => {
+      const replies = await this.requestAll(`02${hex2(pid)}00`, 3000);
+      return replies
+        .filter((r) => r.bytes[0] === 0x42 && r.bytes[1] === pid)
+        .map((r) => ({ id: r.id, data: r.bytes.length >= 4 && r.bytes[2] === 0x00 ? r.bytes.slice(3) : r.bytes.slice(2) }));
     };
-    const dtc = await read(0x02);
-    if (!dtc || dtc.length < 2 || (dtc[0] === 0 && dtc[1] === 0)) return null;
-    const code = decodeDtc(dtc[0], dtc[1]);
+    // Which computer stored a frame, and for which code? Prefer the engine (7E8).
+    const withFrame = (await readAll(0x02))
+      .filter((r) => r.data.length >= 2 && (r.data[0] || r.data[1]))
+      .sort((a, b) => (a.id === '7E8' ? -1 : b.id === '7E8' ? 1 : 0));
+    if (!withFrame.length) return null;
+    const source = withFrame[0].id;
+    const code = decodeDtc(withFrame[0].data[0], withFrame[0].data[1]);
+    const read = async (pid) => (await readAll(pid)).find((r) => r.id === source)?.data ?? null;
 
-    // Which PIDs did the car save? Fall back to the live list if it won't say.
+    // Which PIDs did that computer save? Fall back to the live list if it won't say.
     const supported = new Set();
     for (const base of [0x00, 0x20]) {
       if (base && !supported.has(base)) break;
@@ -271,26 +335,30 @@ export class Elm327 {
       const v = PIDS[pid].decode(data);
       if (Number.isFinite(v)) values[PIDS[pid].key] = v;
     }
-    return { code, values };
+    return { code, values, source };
   }
 
   /** Vehicle Identification Number (Mode 09), or null if the car won't say. */
   async readVin() {
     if (this.vin !== undefined) return this.vin;
-    const lines = await this.command('0902', 5000);
-    this.vin = findError(lines) ? null : decodeVin(parseResponses(lines));
+    const replies = await this.requestAll('0902', 5000);
+    const engineFirst = [...replies].sort((a, b) => (a.id === '7E8' ? -1 : b.id === '7E8' ? 1 : 0));
+    this.vin = null;
+    for (const r of engineFirst) {
+      const vin = decodeVin([r.bytes]);
+      if (vin) { this.vin = vin; break; }
+    }
     return this.vin;
   }
 
   // mode: '03' stored codes, '07' pending codes
   async readDtcs(mode = '03') {
-    const lines = await this.command(mode, 8000);
-    const err = findError(lines);
-    if (err === 'NO DATA') return [];
-    if (err) return [];
+    // Each computer (engine, gearbox...) reports its own codes; read them
+    // labelled so multi-frame lists from two computers can't get mixed up.
+    const replies = await this.requestAll(mode, 8000);
     const expect = parseInt(mode, 16) + 0x40;
     const codes = new Set();
-    for (const bytes of parseResponses(lines)) {
+    for (const { bytes } of replies) {
       if (bytes[0] === expect) parseDtcBytes(bytes, this.isCan).forEach((c) => codes.add(c));
     }
     return [...codes];
