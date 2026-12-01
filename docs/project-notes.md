@@ -267,6 +267,25 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
   - Self-test raw values: `summarizeTestResults` keeps each test's value, limits, limit kind and position; `testDetailText`; shown in Car status (expander) and in the capability report ("SELF-TEST RESULTS").
 - **Waiting for:** the owner's full module list (Copy full list), and the self-test details for the O2 sensors.
 
+### 1 Dec 2026: correct self-test maths, wording, past-codes tab (version 2026-12-01.8)
+- **Full MG module list:** 10 modules, 0 active, 3 stored (module 761 "actuator stuck" B1A3E/B1A3F/B1A06), 329 past.
+  - The past codes contradict each other (e.g. throttle sensor shorted to battery *and* ground; lean *and* rich; misfires on all cylinders; P0604/P0605/P0606 memory faults). This is typical of a software update or a severe electrical event; history, not faults.
+  - Practical checks: dashboard airbag/ABS lights go out after starting; climate vents and temperature work (761 may be HVAC flaps; unconfirmed).
+- **Owner decisions:**
+  - Fix the maths properly.
+  - Don't guess module types.
+  - Move past codes to their own tab.
+  - Code library: the owner's car isn't the benchmark. **Policy:** fill generic SAE ranges systematically (they apply to every make), only where the meaning is certain; manufacturer codes (P1/B1/C1/U1) stay labelled maker-specific.
+- **Self-test maths (`evaluateTest`) rewritten.** The old version assumed "nearer either edge = worse" for two-sided windows, and treated exactly-on-limit values as measurements, which made a false "O2 near its limit".
+  - New rules:
+    - **pass/fail is exact** (outside the limits = failing)
+    - **"near the limit" (≥ 85% of the room used) only when the danger side is known:** a single limit (0000/FFFF or 8000/7FFF means "no limit"), or a standard O2 TID with a defined direction (05/06/07/09/0A higher is worse, 08 lower is worse; 01-04 informational)
+    - **manufacturer two-sided tests (TID 80+): pass/fail only**
+    - **value exactly on a limit, or min == max: not judged** ("not a measurement")
+  - On the MG's real values, everything passes; 6 O2 records are not judged. This is a regression test.
+- **Wording:** PID 4E is engine running time since codes were cleared, not calendar time. It now reads "Since codes were last cleared: 16,835 km and about 1,100 hours of engine running."
+- **Module scan:** **Current** and **Past codes** tabs. The status and headline count current codes only; past codes are grouped per module and folded, with a short explanation. Copy/Download still give the full list.
+
 ## Ideas not built yet
 
 - Used-car check report: one tap, printable/shareable

@@ -200,3 +200,7 @@ h3.sub { font-size: .8rem; text-transform: uppercase; letter-spacing: .6px; colo
 .past-faults { margin: 6px 0 4px; }
 .past-faults > summary { cursor: pointer; color: var(--muted); font-size: .9rem; padding: 6px 0; }
 ul.plain.small li { font-size: .82rem; color: var(--muted); }
+
+.tabs { display: flex; gap: 6px; margin: 12px 0 4px; border-bottom: 1px solid var(--line); }
+.tab { appearance: none; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font: inherit; font-weight: 600; padding: 8px 10px; cursor: pointer; margin-bottom: -1px; }
+.tab.on { color: var(--text); border-bottom-color: var(--accent); }

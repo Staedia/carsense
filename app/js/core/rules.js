@@ -226,7 +226,7 @@ export function ruleBasedReport(summary) {
 
   // The car's own self-test results: failing or close to the limit.
   for (const t of summary.self_test_results || []) {
-    if (t.result === 'passing') continue;
+    if (t.result === 'passing' || t.result === 'no usable measurement') continue;
     const failing = t.result === 'failing';
     const related = /catalytic/i.test(t.part) ? findings.find((f) => f.codes.includes('P0420')) : null;
     const reason = `The car's own ${t.part.toLowerCase()} test is ${failing ? 'failing' : `passing but ${Math.round(t.position * 100)}% of the way to its limit`}.`;

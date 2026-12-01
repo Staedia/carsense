@@ -115,15 +115,16 @@ export function assessGlance(g) {
     const notDone = g.monitors.filter((m) => !m.complete).map((m) => m.name);
     const recent = (g.cleared.km != null && g.cleared.km < 160) || (g.cleared.warmups != null && g.cleared.warmups < 10)
       || (g.cleared.minutes != null && g.cleared.minutes < 600);
+    // PID 4E counts minutes of engine running since the clear, not calendar time.
     const since = [
       g.cleared.km != null ? `${Math.round(g.cleared.km).toLocaleString('en')} km` : null,
-      g.cleared.minutes != null ? humanMinutes(g.cleared.minutes) : null,
-    ].filter(Boolean).join(', ');
+      g.cleared.minutes != null ? `${engineTime(g.cleared.minutes)} of engine running` : null,
+    ].filter(Boolean).join(' and ');
     rows.push({
       key: 'selftests', level: notDone.length && recent ? 'watch' : notDone.length ? 'info' : 'good',
       label: "Car's self-tests", value: `${done} of ${g.monitors.length} done`,
       note: (notDone.length ? `Not finished: ${notDone.join(', ')}.` : 'All finished.')
-        + (since ? ` Codes last cleared ${since} ago.` : '')
+        + (since ? ` Since codes were last cleared: ${since}.` : '')
         + (notDone.length && recent ? ' Codes were cleared recently, so an old fault may come back.' : ''),
     });
   }
@@ -133,7 +134,7 @@ export function assessGlance(g) {
     for (const p of g.parts) {
       rows.push({
         key: `part-${p.part}`, level: p.level, label: p.name,
-        value: { good: 'OK', watch: 'Near its limit', bad: 'Failing' }[p.level],
+        value: { info: 'No measurement', good: 'OK', watch: 'Near its limit', bad: 'Failing' }[p.level],
         note: p.text, part: p.part, ratio: p.ratio,
       });
     }
@@ -151,14 +152,18 @@ export function assessGlance(g) {
   return { status, headline, rows };
 }
 
-function humanMinutes(min) {
-  if (min < 90) return `${Math.round(min)} minutes`;
-  if (min < 48 * 60) return `${Math.round(min / 60)} hours`;
-  return `${Math.round(min / 1440)} days`;
+function engineTime(min) {
+  if (min < 90) return `${Math.round(min)} minute${Math.round(min) === 1 ? '' : 's'}`;
+  const h = Math.round(min / 60);
+  return `about ${h.toLocaleString('en')} hour${h === 1 ? '' : 's'}`;
 }
 
 /** Compact form for the health check summary and the AI. */
 export function selfTestSummary(parts) {
-  return parts.map((p) => ({ part: p.name, result: { good: 'passing', watch: 'passing, near its limit', bad: 'failing' }[p.level], position: p.ratio }));
+  return parts.map((p) => ({
+    part: p.name,
+    result: { info: 'no usable measurement', good: 'passing', watch: 'passing, near its limit', bad: 'failing' }[p.level],
+    position: p.ratio,
+  }));
 }
 

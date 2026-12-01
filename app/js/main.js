@@ -546,7 +546,7 @@ function renderStatus(a, g, history) {
     ${resultList(a.rows)}
     ${g.parts.length ? `<details class="past-faults"><summary>Self-test details <span class="muted">(raw values and limits)</span></summary>
       <ul class="plain small">${g.parts.flatMap((p) => p.details.map((d) => `<li>${esc(testDetailText(d))}</li>`)).join('')}</ul>
-      <p class="note">These are the engine computer's own test results. "Near the limit" means a value has used up 85% or more of the room before the car would call it a fault. Some manufacturer tests are hard to interpret, so treat a single near-limit result as a hint, and watch the trend.</p>
+      <p class="note">These are the engine computer's own test results, with the limits it uses itself. Outside its limits means failing. "Near the limit" is only shown when it's clear which side is the problem (a single limit, or a standard test with a known meaning) and 85% or more of the room to that limit is used. Values sitting exactly on a limit are thresholds or defaults the car reports, not measurements, so they aren't judged.</p>
     </details>` : ''}
     ${codesRow ? `<h3 class="sub">Codes <span class="muted">(tap for details)</span></h3>${codesRow.codes.map((c) => codeDetails(c.code, { pending: g.codes.pending.includes(c) })).join('')}` : ''}
     <h3 class="sub">Trends</h3>
@@ -623,42 +623,47 @@ function moduleCodeHtml(c) {
 }
 const capitalise = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-function renderModules(scan) {
+function renderModules(scan, tab = 'current') {
   const isCurrent = (c) => c.state !== 'history';
-  const withCodes = scan.modules.filter((m) => m.codes?.length)
-    // Modules with current codes first.
-    .sort((a, b) => Number(b.codes.some(isCurrent)) - Number(a.codes.some(isCurrent)));
-  const clean = scan.modules.filter((m) => m.codes && !m.codes.length);
+  const nowOf = (m) => (m.codes || []).filter(isCurrent);
+  const pastOf = (m) => (m.codes || []).filter((c) => !isCurrent(c));
+  const current = scan.modules.flatMap(nowOf);
+  const past = scan.modules.flatMap(pastOf);
+  const withCurrent = scan.modules.filter((m) => nowOf(m).length);
+  const withPast = scan.modules.filter((m) => pastOf(m).length);
+  const noCurrent = scan.modules.filter((m) => m.codes && !nowOf(m).length);
   const declined = scan.modules.filter((m) => !m.codes);
-  const current = withCodes.flatMap((m) => m.codes).filter(isCurrent);
-  const past = withCodes.flatMap((m) => m.codes).filter((c) => !isCurrent(c));
-  const currentModules = withCodes.filter((m) => m.codes.some(isCurrent)).length;
+
+  // Status and headline are about current codes only.
   const status = current.some((c) => c.state === 'active' || c.warningLight) ? 'Needs attention' : current.length ? 'Watch' : 'Good';
   const icon = { Good: '●', Watch: '▲', 'Needs attention': '■' }[status];
   const headline = current.length
-    ? `${current.length} current code${current.length > 1 ? 's' : ''} in ${currentModules} module${currentModules > 1 ? 's' : ''}${past.length ? `, plus ${past.length} past fault${past.length > 1 ? 's' : ''}` : ''}.`
-    : past.length ? `No current faults. ${past.length} past fault${past.length > 1 ? 's are' : ' is'} stored.` : 'No codes in any module.';
-  const moduleHtml = (m) => {
-    const now = m.codes.filter(isCurrent);
-    const old = m.codes.filter((c) => !isCurrent(c));
-    return `<h3 class="sub">${esc(moduleLabel(m))}</h3>
-      ${now.map(moduleCodeHtml).join('')}
-      ${old.length ? `<details class="past-faults"><summary>${old.length} past fault${old.length > 1 ? 's' : ''} <span class="muted">(tap to show)</span></summary>${old.map(moduleCodeHtml).join('')}</details>` : ''}`;
-  };
+    ? `${current.length} current code${current.length > 1 ? 's' : ''} in ${withCurrent.length} module${withCurrent.length > 1 ? 's' : ''}.`
+    : 'No current codes in any module.';
+
+  const tabBtn = (id, label) => `<button class="tab${tab === id ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === id}" data-tab="${id}">${label}</button>`;
+  const currentHtml = `
+    ${withCurrent.map((m) => `<h3 class="sub">${esc(moduleLabel(m))}</h3>${nowOf(m).map(moduleCodeHtml).join('')}`).join('')}
+    ${noCurrent.length ? `<p class="note"><strong>No current codes:</strong> ${noCurrent.map((m) => esc(moduleLabel(m))).join(', ')}.</p>` : ''}
+    ${declined.length ? `<p class="note"><strong>Didn't share codes:</strong> ${declined.map((m) => `${esc(moduleLabel(m))} (${esc(m.note)})`).join(', ')}.</p>` : ''}`;
+  const pastHtml = past.length ? `
+    <p class="note">Past codes are faults a module noticed at some point but that aren't happening now. They're common: modules log brief glitches during a software update, a flat battery or a jump start. They matter if the same fault keeps coming back, or if you notice a symptom.</p>
+    ${withPast.map((m) => `<details class="past-faults"><summary>${esc(moduleLabel(m))}: ${pastOf(m).length} past code${pastOf(m).length > 1 ? 's' : ''}</summary>${pastOf(m).map(moduleCodeHtml).join('')}</details>`).join('')}`
+    : '<p class="note">No past codes stored.</p>';
+
   $('modulesResult').innerHTML = `
     <div class="report-head flush">
       <span class="badge ${esc(status.split(' ')[0])}">${icon} ${esc(status)}</span>
       <div class="headline">${esc(headline)}</div>
     </div>
-    ${past.length ? '<p class="note">Past faults are common: modules log brief glitches, for example during a low-battery start or a battery change. They matter most if the same fault keeps coming back or you notice a symptom.</p>' : ''}
-    ${withCodes.map(moduleHtml).join('')}
-    ${clean.length ? `<p class="note"><strong>No codes:</strong> ${clean.map((m) => esc(moduleLabel(m))).join(', ')}.</p>` : ''}
-    ${declined.length ? `<p class="note"><strong>Didn't share codes:</strong> ${declined.map((m) => `${esc(moduleLabel(m))} (${esc(m.note)})`).join(', ')}.</p>` : ''}
+    <div class="tabs" role="tablist">${tabBtn('current', `Current (${current.length})`)}${tabBtn('past', `Past codes (${past.length})`)}</div>
+    ${tab === 'current' ? currentHtml : pastHtml}
     <div class="btn-row">
       <button class="btn" type="button" id="modulesCopy">Copy full list</button>
       <button class="btn" type="button" id="modulesSave">Download</button>
     </div>
     <p class="note">${scan.modules.length} modules checked${scan.discovered ? ' (found this time and remembered for next time)' : ''}. Current codes are included in your next health check. CarSense only reads codes; it can't clear them.</p>`;
+  $('modulesResult').querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => renderModules(scan, b.dataset.tab)));
   const text = moduleScanText(scan);
   $('modulesCopy').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(text); $('modulesCopy').textContent = 'Copied ✓'; } catch { downloadText(text, 'carsense-modules.txt'); }

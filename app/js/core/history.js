@@ -15,7 +15,8 @@ export function snapshotFromGlance(g) {
     ignitionOn: g.engine.ignitionOn,
     coolant: g.engine.coolant == null ? null : Math.round(g.engine.coolant),
     codes: g.codes.stored.length + g.codes.pending.length,
-    parts: Object.fromEntries(g.parts.map((p) => [p.part, p.ratio])),
+    // Only measured positions (not pass/fail-only or unjudged tests) can trend.
+    parts: Object.fromEntries(g.parts.filter((p) => p.ratio != null).map((p) => [p.part, p.ratio])),
   };
 }
 

@@ -71,14 +71,38 @@ export const PARTS = {
   other: { name: 'Other self-tests', watch: 'Passing, but close to the limit.', bad: "Failing the car's own test." },
 };
 
-const GOOD_TEXT = 'Passing comfortably.';
+const GOOD_TEXT = 'Passing.';
+const NO_MEASUREMENT_TEXT = "The car didn't report a usable measurement for this part.";
+
+// Standard O2 sensor test IDs (SAE J1979, Mode 06, MIDs 01-10) whose
+// meaning is defined, and which direction is worse:
+//   01-04 are fixed thresholds the computer uses (informational)
+//   05/06 switch times, 07 minimum voltage, 09 transition time, 0A period: higher is worse
+//   08 maximum voltage: lower is worse
+const O2_DIRECTION = { 0x05: 'upper', 0x06: 'upper', 0x07: 'upper', 0x08: 'lower', 0x09: 'upper', 0x0a: 'upper' };
+const O2_INFO_ONLY = new Set([0x01, 0x02, 0x03, 0x04]);
+
+export const NEAR_LIMIT = 0.85; // "near its limit" once 85% of the room to the limit is used
 
 /**
- * Judge one test record { value, min, max, uasid }.
- * ratio: 0 = far from the limit, 1 = right at it (above 1 = failing).
- * Returns null for records without limits, or tests that haven't run yet.
+ * Judge one test record { mid, tid, value, min, max, uasid }.
+ *
+ * What the standard guarantees: a test passes when min <= value <= max.
+ * That part is exact. "How close to failing" is only meaningful when we
+ * know which side is the dangerous one:
+ *   - one limit only: the dangerous side is the side with the limit
+ *     (the computer reports 0000/FFFF, or 8000/7FFF when signed, for "no limit")
+ *   - two limits: only for standard O2 tests whose meaning is defined;
+ *     otherwise (e.g. manufacturer tests, TID 80+) pass/fail only
+ * A value exactly on a limit, or min == max, is the computer reporting a
+ * threshold or default rather than a measurement: not judged.
+ *
+ * Returns null for tests without limits or that haven't run, else
+ * { pass, level, ratio, judged, v, lo, hi, limits }:
+ *   judged: 'margin' (ratio = share of the room to the limit used, 0..1+),
+ *           'passfail' (ratio null), or 'none' (not a measurement; level 'info')
  */
-export function evaluateTest({ value, min, max, uasid }) {
+export function evaluateTest({ mid, tid, value, min, max, uasid }) {
   const signed = uasid >= 0x80;
   const s = (x) => (signed && x >= 0x8000 ? x - 0x10000 : x);
   const v = s(value);
@@ -88,21 +112,37 @@ export function evaluateTest({ value, min, max, uasid }) {
   const noLo = signed ? lo === -32768 : lo === 0;
   const noHi = signed ? hi === 32767 : hi === 0xffff;
   if (noLo && noHi) return null; // informational, no limits
-  const pass = v >= lo && v <= hi;
-  let ratio;
-  if (noLo) ratio = hi > 0 ? v / hi : (v <= hi ? 0 : 2); // upper limit only
-  else if (noHi) ratio = v > 0 ? lo / v : 2; // lower limit only
-  else {
-    const mid = (lo + hi) / 2;
-    const half = (hi - lo) / 2;
-    ratio = half > 0 ? Math.abs(v - mid) / half : (v === mid ? 0 : 2);
+  const limits = noLo ? 'upper' : noHi ? 'lower' : 'both';
+  const base = { v, lo, hi, limits };
+
+  if (O2_INFO_ONLY.has(tid) && mid >= 0x01 && mid <= 0x10) return { ...base, pass: true, level: 'info', ratio: null, judged: 'none' };
+  if (lo === hi || (!noLo && v === lo) || (!noHi && v === hi)) {
+    return { ...base, pass: v >= lo && v <= hi, level: 'info', ratio: null, judged: 'none' };
   }
-  ratio = Math.max(0, Math.round(ratio * 100) / 100);
-  const level = !pass ? 'bad' : ratio >= 0.85 ? 'watch' : 'good';
-  return { pass, ratio, level, v, lo, hi, limits: noLo ? 'upper' : noHi ? 'lower' : 'both' };
+
+  const pass = v >= lo && v <= hi;
+  if (!pass) return { ...base, pass, level: 'bad', ratio: null, judged: 'passfail' };
+
+  // Which side is dangerous?
+  let danger = null;
+  if (limits === 'upper') danger = 'upper';
+  else if (limits === 'lower') danger = 'lower';
+  else if (mid >= 0x01 && mid <= 0x10) danger = O2_DIRECTION[tid] || null;
+  if (!danger) return { ...base, pass, level: 'good', ratio: null, judged: 'passfail' };
+
+  // Share of the room to the dangerous limit that's used up.
+  // Two limits: measured across the window. One limit: from zero, which
+  // only makes sense for positive scales, so other cases are pass/fail.
+  let ratio = null;
+  if (limits === 'both') ratio = danger === 'upper' ? (v - lo) / (hi - lo) : (hi - v) / (hi - lo);
+  else if (danger === 'upper' && hi > 0 && v >= 0) ratio = v / hi;
+  else if (danger === 'lower' && lo > 0 && v > 0) ratio = lo / v;
+  if (ratio == null) return { ...base, pass, level: 'good', ratio: null, judged: 'passfail' };
+  ratio = Math.round(ratio * 100) / 100;
+  return { ...base, pass, level: ratio >= NEAR_LIMIT ? 'watch' : 'good', ratio, judged: 'margin' };
 }
 
-const RANK = { good: 0, watch: 1, bad: 2 };
+const RANK = { info: -1, good: 0, watch: 1, bad: 2 };
 
 /**
  * Group raw Mode 06 records into parts, each with its worst test.
@@ -114,34 +154,42 @@ export function summarizeTestResults(records) {
     const e = evaluateTest(r);
     if (!e) continue;
     const part = partOfMid(r.mid);
-    const cur = byPart.get(part) || { part, level: 'good', ratio: 0, tests: 0, details: [] };
+    const cur = byPart.get(part) || { part, level: 'info', ratio: null, tests: 0, details: [] };
     cur.tests++;
     cur.details.push({
       mid: r.mid, tid: r.tid, uasid: r.uasid, name: midName(r.mid),
-      value: e.v, min: e.lo, max: e.hi, limits: e.limits, ratio: e.ratio, level: e.level,
+      value: e.v, min: e.lo, max: e.hi, limits: e.limits, ratio: e.ratio, level: e.level, judged: e.judged,
     });
-    if (RANK[e.level] > RANK[cur.level] || (e.level === cur.level && e.ratio > cur.ratio)) {
+    // The part takes its worst judged test; tests that aren't a measurement don't count.
+    const worse = RANK[e.level] > RANK[cur.level]
+      || (e.level === cur.level && (e.ratio ?? -1) > (cur.ratio ?? -1));
+    if (worse) {
       cur.level = e.level;
       cur.ratio = e.ratio;
     }
     byPart.set(part, cur);
   }
+  const order = (d) => RANK[d.level] * 10 + (d.ratio ?? 0);
   return [...byPart.values()]
     .map((p) => ({
       ...p,
-      details: p.details.sort((a, b) => b.ratio - a.ratio),
+      details: p.details.sort((a, b) => order(b) - order(a)),
       name: PARTS[p.part].name,
-      text: p.level === 'good' ? GOOD_TEXT : PARTS[p.part][p.level],
+      text: p.level === 'info' ? NO_MEASUREMENT_TEXT : p.level === 'good' ? GOOD_TEXT : PARTS[p.part][p.level],
     }))
-    .sort((a, b) => RANK[b.level] - RANK[a.level] || b.ratio - a.ratio);
+    .sort((a, b) => RANK[b.level] - RANK[a.level] || (b.ratio ?? 0) - (a.ratio ?? 0));
 }
 
 const hex = (n) => n.toString(16).toUpperCase().padStart(2, '0');
 
-/** One test as readable text: name, raw value, limits and position. */
+/** One test as readable text: name, raw value, limits and verdict. */
 export function testDetailText(d) {
-  const lim = d.limits === 'upper' ? `must stay at or below ${d.max}`
-    : d.limits === 'lower' ? `must stay at or above ${d.min}`
-      : `must stay between ${d.min} and ${d.max}`;
-  return `${d.name}, test ${hex(d.tid)} (unit ${hex(d.uasid)}): value ${d.value}, ${lim}. ${Math.round(d.ratio * 100)}% of the way to the limit${d.level === 'bad' ? ' (failing)' : d.level === 'watch' ? ' (near the limit)' : ''}.`;
+  const lim = d.limits === 'upper' ? `limit: at most ${d.max}`
+    : d.limits === 'lower' ? `limit: at least ${d.min}`
+      : `limits: ${d.min} to ${d.max}`;
+  const head = `${d.name}, test ${hex(d.tid)} (unit ${hex(d.uasid)}): value ${d.value}, ${lim}.`;
+  if (d.judged === 'none') return `${head} Not judged: the value sits exactly on a limit (or the limits are equal), which is a threshold or default, not a measurement.`;
+  if (d.level === 'bad') return `${head} Outside its limits: failing.`;
+  if (d.judged === 'passfail') return `${head} Within its limits: passing.`;
+  return `${head} Passing; ${Math.round(d.ratio * 100)}% of the room to the limit used${d.level === 'watch' ? ' (near the limit)' : ''}.`;
 }

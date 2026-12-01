@@ -31,25 +31,48 @@ test('fuel system status decodes to plain states', () => {
   assert.equal(decodeFuelSystemStatus([0x00]).state, 'off');
 });
 
-test('self-test margins: upper, lower and two-sided limits, signed values', () => {
-  // Upper limit only: 0x80 of 0x200 = 25% of the way
-  const e = evaluateTest({ value: 0x80, min: 0, max: 0x200, uasid: 0x01 });
-  assert.deepEqual({ pass: e.pass, ratio: e.ratio, level: e.level, limits: e.limits }, { pass: true, ratio: 0.25, level: 'good', limits: 'upper' });
-  // Near the upper limit
-  assert.equal(evaluateTest({ value: 0x1d0, min: 0, max: 0x200, uasid: 0x01 }).level, 'watch');
-  // Over the limit
-  assert.deepEqual(evaluateTest({ value: 0x230, min: 0, max: 0x200, uasid: 0x01 }).level, 'bad');
-  // Lower limit only: must stay above 500
-  assert.equal(evaluateTest({ value: 800, min: 500, max: 0xffff, uasid: 0x0a }).level, 'good');
-  assert.equal(evaluateTest({ value: 450, min: 500, max: 0xffff, uasid: 0x0a }).level, 'bad');
-  // Two-sided window, centred value
-  assert.equal(evaluateTest({ value: 11500, min: 3000, max: 20000, uasid: 0x14 }).ratio, 0);
-  // Signed: -32 within ±256
-  assert.equal(evaluateTest({ value: 0xffe0, min: 0xff00, max: 0x0100, uasid: 0x9c }).level, 'good');
-  assert.equal(evaluateTest({ value: 0xfef0, min: 0xff00, max: 0x0100, uasid: 0x9c }).level, 'bad');
-  // No limits, or a test that hasn't run: ignored
-  assert.equal(evaluateTest({ value: 5, min: 0, max: 0xffff, uasid: 0x24 }), null);
-  assert.equal(evaluateTest({ value: 0, min: 0, max: 0, uasid: 0x01 }), null);
+test('self-test judgement: pass/fail is exact, "near" only when the danger side is known', () => {
+  const j = (r) => { const e = evaluateTest(r); return e && { level: e.level, ratio: e.ratio, judged: e.judged }; };
+  // One limit (upper): danger is above it. 0x80 of 0x200 = 25% of the room used.
+  assert.deepEqual(j({ mid: 0x21, tid: 0x80, value: 0x80, min: 0, max: 0x200, uasid: 0x01 }), { level: 'good', ratio: 0.25, judged: 'margin' });
+  assert.equal(j({ mid: 0x21, tid: 0x80, value: 0x1d0, min: 0, max: 0x200, uasid: 0x01 }).level, 'watch');
+  assert.equal(j({ mid: 0x21, tid: 0x80, value: 0x230, min: 0, max: 0x200, uasid: 0x01 }).level, 'bad');
+  // One limit (lower): danger is below it.
+  assert.deepEqual(j({ mid: 0x21, tid: 0x86, value: 30208, min: 6656, max: 0xffff, uasid: 0x05 }), { level: 'good', ratio: 0.22, judged: 'margin' });
+  assert.equal(j({ mid: 0x02, tid: 0x07, value: 450, min: 500, max: 0xffff, uasid: 0x0a }).level, 'bad');
+  // Two limits, manufacturer test: pass/fail only, never "near"
+  assert.deepEqual(j({ mid: 0x35, tid: 0x80, value: 3460, min: 1667, max: 3467, uasid: 0x9c }), { level: 'good', ratio: null, judged: 'passfail' });
+  assert.equal(j({ mid: 0x35, tid: 0x80, value: 3500, min: 1667, max: 3467, uasid: 0x9c }).level, 'bad');
+  // Signed two-sided, inside and outside
+  assert.equal(j({ mid: 0x35, tid: 0x80, value: 0xffe0, min: 0xff00, max: 0x0100, uasid: 0x9c }).level, 'good');
+  assert.equal(j({ mid: 0x35, tid: 0x80, value: 0xfef0, min: 0xff00, max: 0x0100, uasid: 0x9c }).level, 'bad');
+  // Two limits, standard O2 test with a defined direction (07 minimum voltage: higher is worse)
+  assert.deepEqual(j({ mid: 0x01, tid: 0x07, value: 500, min: 484, max: 3684, uasid: 0x0a }), { level: 'good', ratio: 0.01, judged: 'margin' });
+  assert.equal(j({ mid: 0x01, tid: 0x07, value: 3500, min: 484, max: 3684, uasid: 0x0a }).level, 'watch');
+  // Exactly on a limit, or min == max: a threshold/default, not judged
+  assert.deepEqual(j({ mid: 0x01, tid: 0x07, value: 484, min: 484, max: 3684, uasid: 0x0a }), { level: 'info', ratio: null, judged: 'none' });
+  assert.equal(j({ mid: 0x02, tid: 0x89, value: 6056, min: 0, max: 6056, uasid: 0x0a }).judged, 'none');
+  assert.equal(j({ mid: 0x01, tid: 0x01, value: 3687, min: 3687, max: 3687, uasid: 0x0a }).judged, 'none');
+  // No limits, or not run: ignored
+  assert.equal(evaluateTest({ mid: 0xa2, tid: 0x0b, value: 5, min: 0, max: 0xffff, uasid: 0x24 }), null);
+  assert.equal(evaluateTest({ mid: 0x21, tid: 0x80, value: 0, min: 0, max: 0, uasid: 0x01 }), null);
+});
+
+test('regression: the real MG ZS self-test values are all passing (the old maths wrongly said O2 near its limit)', () => {
+  const u = (x) => (x < 0 ? x + 0x10000 : x);
+  const R = (mid, tid, uasid, value, min, max) => ({ mid, tid, uasid, value: u(value), min: u(min), max: u(max) });
+  const real = [
+    R(1, 0x07, 0x0a, 484, 484, 3684), R(2, 0x07, 0x0a, 484, 484, 3684), R(2, 0x87, 0x0a, 6056, 6056, 10459), R(2, 0x89, 0x0a, 6056, 0, 6056),
+    R(2, 0x08, 0x0a, 7964, 0, 9844), R(1, 0x08, 0x0a, 7684, 0, 9844), R(1, 0x09, 0x10, 680, 0, 1520), R(1, 0x0a, 0x10, 780, 0, 3000),
+    R(1, 0x82, 0x90, 30, -700, 700), R(1, 0x01, 0x0a, 3687, 3687, 3687), R(1, 0x02, 0x0a, 3687, 3687, 3687),
+    R(0x21, 0x86, 0x05, 30208, 6656, 0xffff), R(0x36, 0x80, 0x9c, 3595, 2672, 4277), R(0x35, 0x82, 0x9c, 4284, 3350, 5350),
+    R(0x36, 0x82, 0x9c, -1936, -2950, -950), R(0x41, 0x81, 0x14, 128, 0, 2560), R(0x42, 0x81, 0x14, 136, 0, 5964),
+  ];
+  const parts = summarizeTestResults(real);
+  assert.deepEqual(parts.map((p) => [p.part, p.level]).sort(), [['catalyst', 'good'], ['o2', 'good'], ['o2heater', 'good'], ['vvt', 'good']]);
+  const o2 = parts.find((p) => p.part === 'o2');
+  assert.equal(o2.details.filter((d) => d.judged === 'none').length, 6);
+  assert.equal(o2.ratio, 0.81); // worst measured O2 test: max voltage 7964 of 9844
 });
 
 test('self-tests are grouped into parts, worst first', () => {
@@ -108,7 +131,7 @@ test('glance: engine off shows resting battery and no warm-up row', async () => 
 test('glance: recently cleared codes', async () => {
   const { a } = await glance('cleared');
   assert.equal(row(a, 'selftests').level, 'watch');
-  assert.match(row(a, 'selftests').note, /25 minutes ago/);
+  assert.match(row(a, 'selftests').note, /Since codes were last cleared: 14 km and 25 minutes of engine running\./);
 });
 
 test('history: snapshots replace each other within 20 minutes, and are capped', () => {
@@ -167,7 +190,10 @@ test('self-test details carry raw values and read clearly', async () => {
   const { testDetailText } = await import('../app/js/core/selftests.js');
   const [part] = summarizeTestResults([{ mid: 0x21, tid: 0x80, uasid: 0x01, value: 464, min: 0, max: 512 }]);
   assert.equal(part.details[0].value, 464);
-  assert.equal(testDetailText(part.details[0]), 'Catalyst test (bank 1), test 80 (unit 01): value 464, must stay at or below 512. 91% of the way to the limit (near the limit).');
+  assert.equal(testDetailText(part.details[0]), 'Catalyst test (bank 1), test 80 (unit 01): value 464, limit: at most 512. Passing; 91% of the room to the limit used (near the limit).');
   const signed = summarizeTestResults([{ mid: 0x35, tid: 0x80, uasid: 0x9c, value: 0xffe0, min: 0xff00, max: 0x0100 }])[0];
-  assert.match(testDetailText(signed.details[0]), /value -32, must stay between -256 and 256/);
+  assert.equal(testDetailText(signed.details[0]), 'Variable valve timing test (bank 1), test 80 (unit 9C): value -32, limits: -256 to 256. Within its limits: passing.');
+  const onLimit = summarizeTestResults([{ mid: 0x01, tid: 0x07, uasid: 0x0a, value: 484, min: 484, max: 3684 }])[0];
+  assert.equal(onLimit.level, 'info');
+  assert.match(testDetailText(onLimit.details[0]), /Not judged: the value sits exactly on a limit/);
 });
