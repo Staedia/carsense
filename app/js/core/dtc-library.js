@@ -224,7 +224,7 @@ export const FAMILIES = {
     name: 'Engine computer internal fault', severity: 'high', drive: 'with caution',
     meaning: 'The engine control module has reported an internal problem with its memory or processor.',
     causes: ['Low or unstable battery voltage', 'Software problem', 'Failed control module'],
-    checks: ['Make sure the battery is healthy first', 'Ask a garage about a software update', 'Clear the code and see if it returns'],
+    checks: ['Make sure the battery is healthy first', 'Ask a garage about a software update', 'Have the code cleared (any garage can) and see if it comes back'],
   },
   sensorRef: {
     name: 'Sensor supply voltage fault', severity: 'high', drive: 'with caution',
@@ -279,7 +279,7 @@ export const FAMILIES = {
     name: 'Communication fault between computers', severity: 'medium', drive: 'with caution',
     meaning: "Two of the car's computers stopped talking to each other for a while. Features controlled by that module may not work.",
     causes: ['Low battery voltage (very common)', 'Loose or corroded connector', 'Damaged network wiring', 'Failed module'],
-    checks: ['Run the battery test in the app: low voltage causes many of these', 'Clear the code and see if it returns', 'Have the wiring to the named module checked'],
+    checks: ['Run the battery test in the app: low voltage causes many of these', 'Have the code cleared (any garage can) and see if it comes back', 'Have the wiring to the named module checked'],
   },
   makerSpecific: {
     name: 'Manufacturer-specific code', severity: null, drive: null,

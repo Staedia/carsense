@@ -232,6 +232,26 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
 - New demo cars: "Just started (cold engine)" and "Ageing catalyst (early warning)". The simulator reports MG-like Mode 06 tests (O2, catalyst, VVT ×2, heaters) with limits.
 - **To check on the real MG:** what the early-warning rows show (real Mode 06 values and limits), and whether the warm-up row tracks the drive.
 
+### 1 Dec 2026: Scan all modules (version 2026-12-01.6)
+- Prompted by a comment on the owner's post: someone's own app gave different codes than FORScan on a Ford Fiesta, changing every rescan.
+  - Likely causes: interleaved engine + gearbox replies (the bug fixed in #6), the AI decoding raw bytes, and FORScan reading Ford's extra modules.
+  - Also corrected a claim in the thread: generic OBD-II codes are readable by any scanner by law. FORScan is public; Ford's dealer tool is the restricted one.
+- The owner asked again about controlling lights/windows via the BCM. **Decision: no.**
+  - It needs UDS IO control in an extended session, often security access, plus MG's private IDs, which would mean guessing on the body module.
+  - It can bypass anti-pinch and may trigger the alarm.
+  - It breaks the read-only promise.
+- **New "Scan all modules" card (`modules.js`).** Read-only:
+  - TesterPresent (3E 00) discovery of 0x700–0x7F7, then ReadDataByIdentifier F197/F187/F18A/F191/F195 for identity
+  - then **ReadDTCInformation 19 02 FF** per module
+- **Decoding:** 3-byte UDS DTCs become a code plus a failure type byte (SAE J2012-DA table, e.g. 0x13 circuit open, 0x31 no signal, 0x87 missing message). States from the status byte: active (bit 0), stored (bit 3), pending (bit 2), history (bit 5), plus "warning light requested" (bit 7).
+- Modules that decline are reported plainly: NRC 0x7E/0x7F = "only answers in workshop mode", 0x11/0x12/0x31 = "does not support this request", 0x33 = "requires a security unlock".
+- **Discovered modules are remembered per car** (`carsense.modules.v1`, keyed by VIN prefix; demo mode keeps them in memory only). Later scans skip discovery (13 requests vs ~290). A "Look for modules again" checkbox is there if one is missing.
+- Current (non-history) module codes from this session feed the next health check (`other_module_codes`); the rules add a finding (severity 2 if active or a warning light is requested); the AI prompt explains them.
+- Discovery code moved out of `capability.js` into `modules.js` (shared). `withDongleSession` restores the headers, address and timeout even on cancel.
+- New demo car: "Faults in other modules" (ABS active C0035 no signal; body stored B1325, past B1A01; airbag declines).
+- Code library advice no longer says "clear the code" (CarSense can't); it now says "have the code cleared (any garage can)".
+- **To check on the real MG:** which of the 8 modules answer 19 02 and what codes they hold.
+
 ## Ideas not built yet
 
 - Used-car check report: one tap, printable/shareable

@@ -4,7 +4,7 @@
 // here AND in app/version.json (npm test checks they match). The app compares
 // this with version.json on the server to spot that a newer version exists.
 
-export const VERSION = '2026-12-01.5';
+export const VERSION = '2026-12-01.6';
 
 // Files to refresh when updating, so no stale copy is left in the browser cache.
 export const APP_FILES = [
@@ -12,7 +12,7 @@ export const APP_FILES = [
   'js/main.js', 'js/version.js',
   'js/core/analyze.js', 'js/core/battery.js', 'js/core/capability.js', 'js/core/dtc-library.js', 'js/core/dtc.js',
   'js/core/elm327.js', 'js/core/freeze-frame.js', 'js/core/fuel.js', 'js/core/glance.js', 'js/core/history.js',
-  'js/core/pids.js', 'js/core/rules.js', 'js/core/scan.js', 'js/core/selftests.js', 'js/core/simulator.js',
+  'js/core/modules.js', 'js/core/pids.js', 'js/core/rules.js', 'js/core/scan.js', 'js/core/selftests.js', 'js/core/simulator.js',
   'js/core/transport-ble.js', 'js/core/trip.js',
 ];
 

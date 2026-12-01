@@ -18,6 +18,7 @@ import { TripRecorder, tripCost, tripTotals, tripsCsv } from './core/trip.js';
 import { runCapabilityReport, capabilityText } from './core/capability.js';
 import { VERSION, latestVersion, updateNow } from './version.js';
 import { runGlance, assessGlance } from './core/glance.js';
+import { runModuleScan, rememberModules, moduleLabel, STATE_TEXT } from './core/modules.js';
 import { snapshotFromGlance, addSnapshot, trends } from './core/history.js';
 
 const $ = (id) => document.getElementById(id);
@@ -62,6 +63,9 @@ let tripTimer = null;
 let wakeLock = null;
 let capAbort = null;
 let statusRunning = false;
+let modulesAbort = null;
+let lastModuleScan = null; // codes from other modules, added to the next health check
+let demoModules = null; // demo mode: remembered for this session only
 let capReportText = '';
 
 // ---------- gauges ----------
@@ -226,6 +230,8 @@ function setConnectedUI(connected) {
   $('liveCard').hidden = !connected;
   $('batteryCard').hidden = !connected;
   $('statusCard').hidden = !connected;
+  $('modulesCard').hidden = !connected;
+  if (connected) renderModulesIntro();
   $('capCard').hidden = !connected;
   renderTrips();
   $('checkCard').hidden = !connected;
@@ -254,7 +260,9 @@ async function startSession(newTransport, label) {
   lastValues = {};
   fuel = new FuelTracker({ fuel: settings.vehicle.fuel, displacementL: engineL() });
   batteryResult = null;
+  lastModuleScan = null;
   $('battResult').innerHTML = '';
+  $('modulesResult').innerHTML = '';
   setConnectedUI(true);
   buildGauges();
   vin = await elm.readVin().catch(() => null);
@@ -541,6 +549,104 @@ function renderStatus(a, g, history) {
     <p class="note">Checked ${new Date(g.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. For a full diagnosis, run the health check below.</p>`;
 }
 
+// ---------- scan all modules ----------
+const MODULES_KEY = 'carsense.modules.v1';
+function knownModules() {
+  if (mode === 'demo') return demoModules;
+  try { return JSON.parse(localStorage.getItem(MODULES_KEY) || '{}')[historyKey()] || null; } catch { return null; }
+}
+function saveKnownModules(list) {
+  if (mode === 'demo') { demoModules = list; return; }
+  try {
+    const all = JSON.parse(localStorage.getItem(MODULES_KEY) || '{}');
+    all[historyKey()] = list;
+    localStorage.setItem(MODULES_KEY, JSON.stringify(all));
+  } catch { /* storage blocked */ }
+}
+function renderModulesIntro() {
+  const known = knownModules();
+  $('modulesRediscoverWrap').hidden = !known?.length;
+  $('modulesBtn').textContent = known?.length ? `Scan all modules (${known.length} known)` : 'Scan all modules';
+}
+
+async function runModules() {
+  showError('');
+  await stopLive();
+  modulesAbort = new AbortController();
+  setBusy(true);
+  $('modulesResult').innerHTML = '';
+  $('modulesProgress').hidden = false;
+  $('modulesBar').style.width = '0%';
+  try {
+    const known = $('modulesRediscover').checked ? null : knownModules();
+    const scan = await runModuleScan(elm, {
+      known, signal: modulesAbort.signal,
+      onStage: (t) => { $('modulesStage').textContent = t; },
+      onProgress: (p) => { $('modulesBar').style.width = `${Math.round(p * 100)}%`; },
+    });
+    if (scan.unsupported) {
+      $('modulesResult').innerHTML = `<p class="note">${esc(scan.unsupported)}</p>`;
+      return;
+    }
+    if (scan.discovered) saveKnownModules(rememberModules(scan));
+    $('modulesRediscover').checked = false;
+    lastModuleScan = scan;
+    renderModules(scan);
+  } catch (e) {
+    if (e.name !== 'AbortError') showError(`Module scan failed: ${e.message}`);
+  } finally {
+    modulesAbort = null;
+    $('modulesProgress').hidden = true;
+    setBusy(false);
+    renderModulesIntro();
+  }
+}
+
+const STATE_CLASS = { active: 'high', stored: 'medium', pending: 'low', history: '' };
+
+function moduleCodeHtml(c) {
+  const info = explainDtc(c.code);
+  const f = info?.family?.severity ? info.family : null;
+  return `<details class="code-item">
+    <summary><span class="code">${esc(c.code)}</span><span class="c-title">${esc(c.failure ? `${capitalise(c.failure)}` : info?.title || 'Trouble code')}</span><span class="sev ${esc(STATE_CLASS[c.state])}">${esc(STATE_TEXT[c.state])}</span></summary>
+    <div class="code-body">
+      <p>${esc(info?.title || '')}${c.warningLight ? ' <strong>This fault asks for a warning light on the dashboard.</strong>' : ''}</p>
+      ${f ? `<p><strong>${esc(f.name)}.</strong> ${esc(f.meaning)}</p><ol class="checks">${f.checks.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`
+    : `<p class="muted">${esc(info?.family?.meaning || 'This code is specific to your car maker.')} The failure type above says what kind of fault the module saw. A garage with a scanner for your make can tell you exactly which part it means.</p>`}
+    </div>
+  </details>`;
+}
+const capitalise = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function renderModules(scan) {
+  const withCodes = scan.modules.filter((m) => m.codes?.length);
+  const clean = scan.modules.filter((m) => m.codes && !m.codes.length);
+  const declined = scan.modules.filter((m) => !m.codes);
+  const current = withCodes.flatMap((m) => m.codes).filter((c) => c.state !== 'history');
+  const status = current.some((c) => c.state === 'active' || c.warningLight) ? 'Needs attention' : current.length ? 'Watch' : 'Good';
+  const icon = { Good: '●', Watch: '▲', 'Needs attention': '■' }[status];
+  const headline = current.length
+    ? `${current.length} code${current.length > 1 ? 's' : ''} in ${new Set(withCodes.filter((m) => m.codes.some((c) => c.state !== 'history')).map(moduleLabel)).size} module${withCodes.length > 1 ? 's' : ''}.`
+    : withCodes.length ? 'No current faults. Only past faults are stored.' : 'No codes in any module.';
+  $('modulesResult').innerHTML = `
+    <div class="report-head flush">
+      <span class="badge ${esc(status.split(' ')[0])}">${icon} ${esc(status)}</span>
+      <div class="headline">${esc(headline)}</div>
+    </div>
+    ${withCodes.map((m) => `<h3 class="sub">${esc(moduleLabel(m))}</h3>${m.codes.map(moduleCodeHtml).join('')}`).join('')}
+    ${clean.length ? `<p class="note"><strong>No codes:</strong> ${clean.map((m) => esc(moduleLabel(m))).join(', ')}.</p>` : ''}
+    ${declined.length ? `<p class="note"><strong>Didn't share codes:</strong> ${declined.map((m) => `${esc(moduleLabel(m))} (${esc(m.note)})`).join(', ')}.</p>` : ''}
+    <p class="note">${scan.modules.length} modules checked${scan.discovered ? ' (found this time and remembered for next time)' : ''}. Past faults may have fixed themselves; current ones are included in your next health check. CarSense only reads codes; it can't clear them.</p>`;
+}
+
+function moduleCodesForCheck() {
+  if (!lastModuleScan) return null;
+  return lastModuleScan.modules.flatMap((m) => (m.codes || [])
+    .filter((c) => c.state !== 'history')
+    .map((c) => ({ module: moduleLabel(m), code: c.code, failure: c.failure, state: c.state, warning_light: c.warningLight })))
+    .slice(0, 12);
+}
+
 // ---------- capability report ----------
 async function runCapability() {
   showError('');
@@ -667,6 +773,7 @@ async function runCheck() {
       userNote: $('note').value,
       durationSec,
       batteryTest: batteryResult,
+      moduleCodes: moduleCodesForCheck(),
       signal: checkAbort.signal,
       onSample: updateGauge,
       onStage: (s) => { $('stageText').textContent = s; },
@@ -693,7 +800,7 @@ async function runCheck() {
 }
 
 function setBusy(busy) {
-  for (const id of ['checkBtn', 'liveBtn', 'battBtn', 'capBtn', 'tripBtn', 'statusRefresh']) $(id).disabled = busy;
+  for (const id of ['checkBtn', 'liveBtn', 'battBtn', 'capBtn', 'tripBtn', 'statusRefresh', 'modulesBtn']) $(id).disabled = busy;
 }
 
 // ---------- battery test ----------
@@ -965,6 +1072,8 @@ function init() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
   $('capBtn').addEventListener('click', runCapability);
   $('statusRefresh').addEventListener('click', runStatus);
+  $('modulesBtn').addEventListener('click', runModules);
+  $('modulesCancel').addEventListener('click', () => modulesAbort?.abort());
   $('capCancel').addEventListener('click', () => capAbort?.abort());
   $('aboutBtn').addEventListener('click', () => $('about').showModal());
   $('wipeData').addEventListener('click', () => {

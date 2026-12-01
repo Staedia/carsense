@@ -34,12 +34,15 @@ const SIM_VIN = 'LSJA24000KS000001';
 // only give a part number (F187) or supplier (F18A).
 // Values are text, or byte arrays for records sent as packed digits (as the
 // real MG ZS does: part number 10 42 50 27 01, padded with AA).
+// dtcs: trouble codes each module reports to UDS 19 02, as [code, failure
+// type byte, status byte]. Status 0x20 = failed since codes were last cleared, not confirmed (history).
+// noDtcService: declines 19 02 outside workshop mode (NRC 0x7F), like some modules.
 const SIM_MODULES = {
   0x7e0: { reply: '7E8', ids: { 0x97: '1.5VCT' } },
-  0x720: { reply: '728', ids: { 0x87: [0x10, 0x42, 0x50, 0x27, 0x01, 0xaa, 0xaa], 0x8a: [0x05, 0x44, 0x76, 0x44, 0x91, 0xaa] } },
+  0x720: { reply: '728', ids: { 0x87: [0x10, 0x42, 0x50, 0x27, 0x01, 0xaa, 0xaa], 0x8a: [0x05, 0x44, 0x76, 0x44, 0x91, 0xaa] }, dtcs: [['U0140', 0x87, 0x20]] },
   0x726: { reply: '72E', ids: { 0x97: 'ABS' } },
   0x740: { reply: '748', ids: { 0x87: [0x10, 0x33, 0x70, 0x10, 0x01, 0xaa], 0x8a: [0xff, 0xff, 0xff, 0xff, 0xff, 0xaa], 0x91: [0x10, 0x32, 0x72, 0x44, 0x01] } },
-  0x752: { reply: '75A', ids: { 0x97: 'AIRBAG' } },
+  0x752: { reply: '75A', ids: { 0x97: 'AIRBAG' }, noDtcService: true },
 };
 // Mode 06 test groups the fake engine computer reports (misfire ones are
 // added per cylinder), like the real MG ZS: O2 sensors, catalyst, valve
@@ -132,6 +135,16 @@ export const SCENARIOS = {
     description: 'No codes and no warning light yet, but the catalytic converter is close to failing the car\'s own test.',
     stored: [], pending: [], milOn: false,
     tests: { 0x21: 0x01d0 }, // 91% of the way to its limit
+    signals: {},
+  },
+  modulefaults: {
+    label: 'Faults in other modules',
+    description: 'Engine is fine, but the ABS and body modules have stored faults. Use "Scan all modules" to see them.',
+    stored: [], pending: [], milOn: false,
+    moduleDtcs: {
+      0x726: [['C0035', 0x31, 0x89]], // ABS: wheel speed sensor, no signal, active, warning light
+      0x740: [['B1325', 0x16, 0x08], ['B1A01', 0x13, 0x20]], // body: low voltage (stored), open circuit (history)
+    },
     signals: {},
   },
   lean: {
@@ -394,6 +407,14 @@ export class SimulatedElm {
       const mod = this._modules()[this.header];
       if (!mod) return [...out, 'NO DATA'];
       if (c === '3E00') return [...out, this._frame(mod.reply, [0x7e, 0x00])];
+      if (c === '1902FF') {
+        if (mod.noDtcService) return [...out, this._frame(mod.reply, [0x7f, 0x19, 0x7f])];
+        // The engine reports its OBD codes here too, as confirmed (status 0x09).
+        const engine = this.header === 0x7e0 ? this.scenario.stored.map((code) => [code, 0x00, 0x09]) : [];
+        const list = this.scenario.moduleDtcs?.[this.header] ?? [...(mod.dtcs || []), ...engine];
+        const recs = list.flatMap(([code, ftb, status]) => [...encodeDtc(code), ftb, status]);
+        return [...out, ...this._message([0x59, 0x02, 0xff, ...recs], mod.reply)];
+      }
       if (/^22F1[0-9A-F]{2}$/.test(c)) {
         const did = parseInt(c.slice(4), 16);
         const val = mod.ids[did];
