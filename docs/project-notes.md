@@ -177,6 +177,12 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
 - **Module identification** now also tries part number (F187), supplier (F18A), hardware number (F191) and software version (F195).
 - The simulator models this car: the gearbox answers first, replies interleave, and modules mostly give part numbers rather than names.
 
+### 1 Dec 2026: version number and update check
+- The owner wanted a way to know they're on the latest version before testing (GitHub Pages lets phones cache files for ~10 minutes).
+- The footer shows **"Version …"** and a **Check for updates** link.
+- On opening (and when the app returns to the foreground), the app fetches `version.json` with no cache. If it's newer than the running version, a banner offers **Update now**, which re-downloads every app file (`cache: 'reload'`) and reloads.
+- **Release step:** bump `VERSION` in `app/js/version.js` and `app/version.json` together; `npm test` checks they match and that `APP_FILES` lists every module. Version format: `YYYY-MM-DD.n`.
+
 ## Ideas not built yet
 
 - Health history and trends: save each check, chart fuel trims / battery / misfires over weeks

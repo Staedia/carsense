@@ -16,6 +16,7 @@ import { explainDtc } from './core/dtc-library.js';
 import { describeFreezeFrame } from './core/freeze-frame.js';
 import { TripRecorder, tripCost, tripTotals, tripsCsv } from './core/trip.js';
 import { runCapabilityReport, capabilityText } from './core/capability.js';
+import { VERSION, latestVersion, updateNow } from './version.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -542,6 +543,20 @@ function downloadText(text, filename, type = 'text/plain') {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// ---------- app updates ----------
+// GitHub Pages lets browsers reuse files for ~10 minutes, so a phone can keep
+// running an old version after a release. Compare with the server's
+// version.json (fetched with no cache) and offer a one-tap update.
+async function checkForUpdate({ manual = false } = {}) {
+  const latest = await latestVersion();
+  const newer = latest && latest !== VERSION;
+  $('updateBar').hidden = !newer;
+  if (newer) $('updateText').textContent = `A newer version of CarSense is available (${latest}; you have ${VERSION}).`;
+  if (manual || newer) {
+    $('checkUpdateBtn').textContent = latest == null ? "Couldn't check (offline?)" : newer ? 'Update available ↑' : 'You have the latest version ✓';
+  }
+}
+
 // ---------- trouble code explanations (offline) ----------
 const DRIVE_TEXT = { yes: 'Yes, but get it looked at.', 'with caution': 'With caution. Get it checked soon.', no: 'No. Stop as soon as it is safe.' };
 
@@ -876,6 +891,16 @@ function init() {
     renderTrips();
   });
   $('lookupForm').addEventListener('submit', lookupCode);
+  $('appVersion').textContent = VERSION;
+  $('checkUpdateBtn').addEventListener('click', () => checkForUpdate({ manual: true }));
+  $('updateBtn').addEventListener('click', async () => {
+    $('updateBtn').disabled = true;
+    $('updateBtn').textContent = 'Updating…';
+    await stopLive();
+    await updateNow();
+  });
+  checkForUpdate();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
   $('capBtn').addEventListener('click', runCapability);
   $('capCancel').addEventListener('click', () => capAbort?.abort());
   $('aboutBtn').addEventListener('click', () => $('about').showModal());
