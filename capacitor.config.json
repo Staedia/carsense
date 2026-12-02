@@ -1,0 +1,17 @@
+{
+  "appId": "io.github.staedia.carsense",
+  "appName": "CarSense",
+  "webDir": "app",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false,
+    "backgroundColor": "#0f1216"
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK",
+      "insetsHandling": "css"
+    }
+  }
+}

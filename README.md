@@ -10,6 +10,8 @@
 
 ### ▶ [Try it now](https://staedia.github.io/carsense/): tap **Try demo**, no dongle needed
 
+**Android app:** the same app as an APK, which also works with classic Bluetooth and Wi-Fi dongles. See [docs/android.md](docs/android.md).
+
 | Car status | Health check report | Live data and trip | Battery test |
 |---|---|---|---|
 | <img src="docs/screenshot-car-status.png" width="200" alt="Car status: all clear, battery charging, engine warmed up, with an early warning that the catalytic converter is near its limit"> | <img src="docs/screenshot-offline-report.png" width="200" alt="Health check report explaining a cylinder 2 misfire, with the trouble code details and freeze frame"> | <img src="docs/screenshot-live-trip.png" width="200" alt="Live gauges with fuel economy and a running trip showing distance, time, fuel and cost"> | <img src="docs/screenshot-battery-test.png" width="200" alt="Battery test result showing resting, starting and charging voltage"> |
@@ -18,7 +20,7 @@
 
 A check-engine light usually means a trip to a garage just to find out what it means. A $20 Bluetooth OBD-II dongle can read the same codes and sensor data, but most apps show raw numbers like `P0171` and `LTFT +12.5%` and leave you to work it out. CarSense turns that into something a non-mechanic can act on: what's wrong, how serious it is, what to check first, and whether it's safe to drive.
 
-It's a web app: no app store, no install, no account. It talks straight to the dongle with **Web Bluetooth**, and there's no server in the middle.
+It's a web app: no app store, no install, no account. It talks straight to the dongle with **Web Bluetooth**, and there's no server in the middle. There's also an **Android app** built from the same code.
 
 ## Features
 
@@ -45,7 +47,7 @@ It's a web app: no app store, no install, no account. It talks straight to the d
 
 ## Use it in your car
 
-1. **Get a BLE dongle.** It must be Bluetooth Low Energy (BLE), not classic Bluetooth or Wi-Fi. Tested with the **Vgate iCar Pro 2S** on a 2019 MG ZS. Other good picks: Veepeak OBDCheck BLE, vLinker MC+ BLE, OBDLink CX. Avoid no-name "ELM327 v2.1" clones.
+1. **Get a dongle.** For the website it must be Bluetooth Low Energy (BLE). The [Android app](docs/android.md) also works with classic Bluetooth and Wi-Fi dongles. Tested with the **Vgate iCar Pro 2S** on a 2019 MG ZS. Other good picks: Veepeak OBDCheck BLE, vLinker MC+ BLE, OBDLink CX. Avoid no-name "ELM327 v2.1" clones.
 2. **Open the app** at https://staedia.github.io/carsense/:
    - **Android:** use Chrome. Choose **Add to Home screen** so it opens like an app.
    - **iPhone:** Safari has no Web Bluetooth, so use the free **Bluefy** browser.
@@ -85,7 +87,7 @@ OBD-II port ──► BLE dongle ──Bluetooth──► phone web app ──�
 Needs Node.js 18+. There's nothing to install.
 
 ```bash
-npm test                                         # 89 tests
+npm test                                         # 95 tests
 npm run serve                                    # app at http://localhost:8080 (Bluetooth works on localhost)
 node cli/demo.mjs --list                         # list simulated cars
 node cli/demo.mjs --scenario misfire             # full health check in the terminal
@@ -97,6 +99,8 @@ node cli/demo.mjs --capability --modules         # car capability report
 With Claude: `ANTHROPIC_API_KEY=sk-ant-... node cli/demo.mjs --scenario lean` (PowerShell: `$env:ANTHROPIC_API_KEY="sk-ant-..."; node cli/demo.mjs --scenario lean`).
 With a local model: `node cli/demo.mjs --provider openai --base-url http://localhost:11434/v1 --model qwen2.5:7b`.
 
+**Android app:** `npx cap sync android`, then build in `android/` (or let GitHub build it). See [docs/android.md](docs/android.md). The Android build tools are dev dependencies only; the app itself still loads no third-party code.
+
 **Releasing an update:** run `npm run release`, then `npm test`. It bumps the version everywhere: `app/js/version.js`, `app/version.json`, and the versioned file links in `app/index.html` (with the security policy hash that allows them). Every code file then loads with the version in its URL, so a phone can never mix a new page with old cached code. Phones on an older version show an "Update now" banner, and the version is shown in the footer. `npm test` fails if anything is out of sync.
 
 To use an AI provider that isn't in the list, add its `https://` host to `connect-src` in the Content Security Policy at the top of `app/index.html`.
@@ -107,6 +111,7 @@ app/
   js/main.js                 user interface
   js/core/                   all the logic; runs in the browser and in Node
     transport-ble.js         Web Bluetooth link (queued commands, packet reassembly)
+    transport-native.js      Android app link (Bluetooth LE, classic Bluetooth, Wi-Fi)
     elm327.js                ELM327 protocol and OBD-II requests
     pids.js                  sensor decoding, self-tests, Mode 06 records, VIN
     selftests.js             judging the car's self-test results against their limits
@@ -120,6 +125,7 @@ app/
     analyze.js               AI prompt, Claude / OpenAI-compatible calls, fallback
     fuel.js, battery.js, trip.js   fuel economy, battery test, trip log
     simulator.js             fake dongle + car with fault scenarios
+android/                     Android app (Capacitor shell + native dongle plugin)
 cli/                         terminal demo and local server
 tests/                       node:test suites
 docs/                        screenshots and project notes
@@ -131,7 +137,7 @@ docs/                        screenshots and project notes
 - **Not every system is reachable.** Check all systems only sees modules that answer standard requests through the OBD port. Some cars put systems behind a security gateway, or on a separate network a standard dongle can't reach (e.g. Ford's MS-CAN), and some modules (often airbags) only answer in workshop mode.
 - **Estimates:** fuel economy without a fuel-rate sensor is estimated from air flow (petrol only, about ±10%). Battery readings from a dongle are accurate to about ±0.2 V.
 - **Misfire counters** are only read on CAN cars (2008+ in most markets), and not every car reports them.
-- **Screen must stay on:** phones pause web apps in the background, so trips only log while the app is open. A native app would be needed for background monitoring.
+- **Screen must stay on:** phones pause apps in the background, so trips only log while CarSense is open (the website and, for now, the Android app).
 - **Not a professional diagnosis.** Reports are educational estimates. If in doubt, see a mechanic, and never use your phone while driving.
 
 ## Roadmap
@@ -142,7 +148,7 @@ docs/                        screenshots and project notes
 - Guided tests: thermostat, vacuum leak, O2 sensor response
 - Alerts while driving; dashboard/HUD mode
 - Clear codes (with a clear warning)
-- Native app for background checks
+- Android app: background trip logging; Play Store listing
 
 ## License
 
