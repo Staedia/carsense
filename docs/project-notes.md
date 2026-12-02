@@ -332,3 +332,14 @@ node cli/demo.mjs --scenario lean --json         also print the summary sent to 
 - Roadmap: health history is done (charts remain); added the "Your car" summary.
 - `describeDtc` now uses the library's wording for codes it can't explain ("Manufacturer-specific engine / gearbox code"), so the health check, AI summary and Car status agree.
 - App intro: "a check of all your car's systems"; package.json description updated.
+
+### 2 Dec 2026: Android app (version 2026-12-02.2)
+- **Approach:** Capacitor 8.4.3 shell around the unchanged web app (`webDir: app`). Capacitor 9 had been out two days, so not used yet.
+- **Native plugin `ObdLink`** (Java, `android/app/src/main/java/io/github/staedia/carsense/`): Bluetooth LE (`BleLink`, same services as the website, one retry for GATT 133), classic Bluetooth SPP (`ClassicLink`: secure, insecure, then channel-1 fallback), Wi-Fi TCP (`WifiLink`, socket bound to the Wi-Fi network because the dongle's network has no internet). Only moves text; all OBD logic stays in `app/js/core/`.
+- **JS side:** `transport-native.js` uses `window.Capacitor.nativePromise`/`addListener` directly, so the web app still loads no third-party code. Same `send()` as Web Bluetooth.
+- **UI (app only):** dongle picker (last used first, likely dongles ranked first, Wi-Fi address/port), exports go through the Android share sheet (`shareText`), update link hidden (updates = new APK).
+- **Privacy/security:** cloud backup and device transfer off; FileProvider limited to `cache/exports/`; Bluetooth scan marked never-for-location; location only on Android 11 and older (required for scanning there).
+- **Build:** version name/code from `app/js/version.js` (2026-12-02.2 → 2026120202). Release signing from env vars / GitHub secrets only. Workflow `android.yml` builds on every push/PR (debug APK without secrets), attaches the signed APK to published releases. Tested here: debug + signed release builds, Android lint clean (no errors), web regression check, fake-bridge picker flow, 95 tests.
+- **Dev dependencies:** @capacitor/cli, core, android 8.4.3; `tar` overridden to 8.0.5 (advisories in the CLI's tar 7.x). npm audit clean.
+- **Not tested on a real phone yet.** Needs: install, permission prompt, Vgate iCar Pro (BLE) connect + Car status, a trip, a share export.
+- **Next:** background trip logging (foreground service), Play Store listing.
