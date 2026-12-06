@@ -5,6 +5,7 @@
 
 import { Elm327, ObdError } from './core/elm327.js';
 import { BleTransport, bluetoothAvailable } from './core/transport-ble.js';
+import { NativeTransport, nativeAvailable, requestAccess, scanDevices, stopScan, rankDevices, shareText, TYPE_LABEL } from './core/transport-native.js';
 import { SimulatedElm, SCENARIOS } from './core/simulator.js';
 import { PIDS, vinModelYear } from './core/pids.js';
 import { collectLive, runHealthCheck } from './core/scan.js';
@@ -52,6 +53,7 @@ let settings = loadSettings();
 // ---------- state ----------
 let elm = null;
 let transport = null;
+const IS_APP = nativeAvailable();
 let mode = null; // 'ble' | 'demo'
 let liveAbort = null;
 let livePromise = null;
@@ -244,7 +246,7 @@ function setConnectedUI(connected) {
   $('advancedCard').hidden = !connected;
   if (!connected) resetLiveView();
   $('connectButtons').hidden = connected;
-  $('showAllWrap').hidden = connected || mode === 'demo';
+  $('showAllWrap').hidden = connected || mode === 'demo' || IS_APP;
   $('connectHint').hidden = connected;
   $('disconnectBtn').hidden = !connected;
   $('liveCard').hidden = !connected;
@@ -291,6 +293,7 @@ async function startSession(newTransport, label) {
 
 async function connectDongle() {
   showError('');
+  if (IS_APP) return connectNative();
   if (!bluetoothAvailable()) {
     showError("This browser can't use Bluetooth. Use Chrome on Android or on a laptop. On iPhone, open this page in the free Bluefy browser.");
     return;
@@ -313,6 +316,99 @@ async function connectDongle() {
     setStatus('Not connected');
     if (e.name === 'NotFoundError') return; // user closed the picker
     showError(e instanceof ObdError ? e.message : `Couldn't connect: ${e.message}`);
+  }
+}
+
+// Android app: our own picker (Bluetooth LE, classic Bluetooth and Wi-Fi).
+async function connectNative() {
+  const device = await pickDevice();
+  if (!device) return;
+  const link = new NativeTransport({ onDisconnect: handleDisconnect });
+  try {
+    mode = 'native';
+    setStatus(`Connecting to ${device.name || TYPE_LABEL[device.type]}…`, 'busy');
+    const name = await link.connect(device);
+    saveLastDongle(device);
+    await startSession(link, name);
+  } catch (e) {
+    mode = null;
+    await link.close();
+    transport = null;
+    elm = null;
+    setStatus('Not connected');
+    showError(e.message); // the app's own messages already say what to try
+  }
+}
+
+const LAST_DONGLE_KEY = 'carsense.lastDongle';
+function lastDongle() {
+  try { return JSON.parse(localStorage.getItem(LAST_DONGLE_KEY)) || null; } catch { return null; }
+}
+function saveLastDongle(d) {
+  const keep = d.type === 'wifi' ? { type: 'wifi', host: d.host, port: d.port, name: d.name } : { type: d.type, id: d.id, name: d.name };
+  try { localStorage.setItem(LAST_DONGLE_KEY, JSON.stringify(keep)); } catch { /* storage blocked */ }
+}
+
+let pickerResolve = null;
+let pickerDevices = [];
+let pickerSearching = false;
+let pickerList = []; // what's on screen: last-used dongle first, then scan results
+
+/** Show the dongle picker; resolves the chosen device, or null if cancelled. */
+function pickDevice() {
+  if (pickerResolve) pickerResolve(null);
+  const last = lastDongle();
+  $('wifiHost').value = (last?.type === 'wifi' && last.host) || '192.168.0.10';
+  $('wifiPort').value = String((last?.type === 'wifi' && last.port) || 35000);
+  return new Promise((resolve) => {
+    pickerResolve = resolve;
+    $('picker').showModal();
+    searchDongles();
+  });
+}
+
+function choosePicked(device) {
+  const resolve = pickerResolve;
+  pickerResolve = null;
+  stopScan();
+  $('picker').close();
+  resolve?.(device);
+}
+
+function renderPicker() {
+  const last = lastDongle();
+  const sameAs = (a, b) => a && b && a.type === b.type && (a.type === 'wifi' ? a.host === b.host : a.id === b.id);
+  const scanned = rankDevices(pickerDevices).filter((d) => !sameAs(d, last));
+  const list = [...(last ? [{ ...last, last: true }] : []), ...scanned];
+  pickerList = list;
+  $('deviceList').innerHTML = list.map((d, i) => {
+    const sub = [TYPE_LABEL[d.type], d.type === 'wifi' ? `${d.host}:${d.port}` : null, d.paired ? 'paired' : null, d.last ? 'last used' : null].filter(Boolean).join(' · ');
+    return `<li><button class="device" type="button" data-i="${i}"><span class="d-name">${esc(d.name || 'Unnamed device')}</span><span class="d-sub">${esc(sub)}</span></button></li>`;
+  }).join('');
+}
+
+async function searchDongles() {
+  if (pickerSearching) return;
+  const hint = $('pickerHint');
+  pickerDevices = [];
+  renderPicker();
+  const access = await requestAccess().catch(() => ({ granted: false, hasBluetooth: true, bluetoothOn: true }));
+  if (!access.hasBluetooth) { hint.textContent = "This phone has no Bluetooth. You can still use a Wi-Fi dongle below."; return; }
+  if (!access.granted) { hint.textContent = 'CarSense needs permission to find nearby Bluetooth devices. Tap "Search again" to allow it, or use a Wi-Fi dongle below.'; return; }
+  if (!access.bluetoothOn) { hint.textContent = 'Bluetooth is off. Turn it on, then tap "Search again".'; return; }
+  pickerSearching = true;
+  $('pickerRescan').disabled = true;
+  hint.textContent = 'Searching for dongles… Tap yours when it appears.';
+  try {
+    await scanDevices({ seconds: 10, onDevice: (d) => { pickerDevices.push(d); renderPicker(); } });
+    hint.textContent = pickerList.length
+      ? 'Tap your dongle. Not listed? Check it\'s plugged in with the ignition on, then search again.'
+      : 'No devices found. Check the dongle is plugged in with the ignition on, then search again.';
+  } catch (e) {
+    hint.textContent = `Couldn't search: ${e?.message || 'unknown error'}`;
+  } finally {
+    pickerSearching = false;
+    $('pickerRescan').disabled = false;
   }
 }
 
@@ -517,14 +613,7 @@ function renderTrips() {
 }
 
 function exportTrips() {
-  const blob = new Blob([tripsCsv(loadTrips())], { type: 'text/csv' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `carsense-trips-${new Date().toISOString().slice(0, 10)}.csv`;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  downloadText(tripsCsv(loadTrips()), `carsense-trips-${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv');
 }
 
 // ---------- car status at a glance ----------
@@ -777,6 +866,10 @@ async function copyCapability() {
 }
 
 function downloadText(text, filename, type = 'text/plain') {
+  if (IS_APP) {
+    shareText(text, filename, type).catch((e) => showError(e?.message || "Couldn't save the file"));
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type }));
   a.download = filename;
@@ -791,6 +884,7 @@ function downloadText(text, filename, type = 'text/plain') {
 // running an old version after a release. Compare with the server's
 // version.json (fetched with no cache) and offer a one-tap update.
 async function checkForUpdate({ manual = false } = {}) {
+  if (IS_APP) return; // the Android app updates by installing a new version
   const latest = await latestVersion();
   const newer = latest && latest !== VERSION;
   $('updateBar').hidden = !newer;
@@ -1110,6 +1204,25 @@ function init() {
   setConnectedUI(false);
 
   $('connectBtn').addEventListener('click', connectDongle);
+  if (IS_APP) {
+    document.body.classList.add('app');
+    $('updateLinkWrap').hidden = true;
+    $('connectHint').textContent = 'Plug the dongle in under the dashboard, turn the ignition on, then connect. Bluetooth and Wi-Fi dongles both work.';
+    $('deviceList').addEventListener('click', (e) => {
+      const i = e.target.closest('.device')?.dataset.i;
+      if (i != null) choosePicked(pickerList[Number(i)]);
+    });
+    $('pickerRescan').addEventListener('click', searchDongles);
+    $('wifiConnect').addEventListener('click', () => {
+      const host = $('wifiHost').value.trim() || '192.168.0.10';
+      const port = Number($('wifiPort').value) || 35000;
+      choosePicked({ type: 'wifi', host, port, name: 'Wi-Fi dongle' });
+    });
+    $('picker').addEventListener('close', () => {
+      stopScan();
+      if (pickerResolve) { const r = pickerResolve; pickerResolve = null; r(null); }
+    });
+  }
   $('demoBtn').addEventListener('click', () => startDemo());
   $('scenario').addEventListener('change', () => { syncScenarioDesc(); startDemo($('scenario').value); });
   $('disconnectBtn').addEventListener('click', disconnect);

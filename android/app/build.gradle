@@ -1,0 +1,77 @@
+apply plugin: 'com.android.application'
+
+// The app's version comes from the web app (app/js/version.js, bumped by
+// `npm run release`), e.g. 2026-12-02.3 -> versionName "2026-12-02.3",
+// versionCode 2026120203. Each release must be higher than the last.
+def appVersion = (file('../../app/js/version.js').text =~ /VERSION = '([^']+)'/)[0][1]
+def (versionDate, versionBuild) = appVersion.tokenize('.')
+def appVersionCode = (versionDate.replace('-', '') + String.format('%02d', versionBuild as int)) as int
+
+// Release signing comes from environment variables (GitHub secrets in CI),
+// never from files in the repository. See docs/android.md.
+def keystorePath = System.getenv('CARSENSE_KEYSTORE')
+def canSignRelease = keystorePath && file(keystorePath).exists()
+
+android {
+    namespace = "io.github.staedia.carsense"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "io.github.staedia.carsense"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode appVersionCode
+        versionName appVersion
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        if (canSignRelease) {
+            release {
+                storeFile file(keystorePath)
+                storePassword System.getenv('CARSENSE_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('CARSENSE_KEY_ALIAS')
+                keyPassword System.getenv('CARSENSE_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (canSignRelease) signingConfig signingConfigs.release
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
